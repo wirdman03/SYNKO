@@ -1,0 +1,13 @@
+._*
+.DS_Store
+node_modules/
+data/
+dist/
+*.img*
+*.xz
+*.deb
+*.log
+.env*
+app/web/app.js
+app/web/decode.js
+qr.cjs

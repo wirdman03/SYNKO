@@ -1,0 +1,15 @@
+[Unit]
+Description=synko
+Requires=synko-install.service
+After=synko-install.service
+[Service]
+Restart=on-failure
+RestartSec=4
+User=synko
+RuntimeDirectory=synko
+Environment=SYNKO_PI=1 SYNKO_IP=10.42.0.1 SYNKO_PORT=8760 SYNKO_HOME=/var/lib/synko DISPLAY=:0 XAUTHORITY=/run/synko.auth
+ExecStart=/usr/bin/node /opt/synko/app/serveur.cjs
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+UMask=0077

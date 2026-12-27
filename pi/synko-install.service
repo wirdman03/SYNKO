@@ -1,0 +1,13 @@
+[Unit]
+Description=SYNKO offline provisioning
+After=NetworkManager.service
+Wants=NetworkManager.service synko.service synko-display.service synko-dhcp.service
+Before=synko.service synko-dhcp.service synko-display.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /opt/boot.sh
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=20
+Environment=TERM=linux

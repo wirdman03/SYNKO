@@ -1,0 +1,8 @@
+[Unit]
+Description=synko-display
+Requires=synko-install.service
+After=synko-install.service
+[Service]
+Restart=on-failure
+RestartSec=4
+ExecStart=/bin/bash /opt/display.sh
