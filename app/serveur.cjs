@@ -39,8 +39,15 @@ for(const folder of ['medias/','photos/'])for(let f of fs.readdirSync(folder))if
 }
 
 }
-const initial=()=>Array.from({length:6},(_,i)=>({id:String(i),g:'',t:0,start:0,cfg:regie.preset(i)}))
+const {fleet,now,parse}=require('./fleet.cjs')
+const item=i=>({id:String(i%6),g:'',t:0,start:0,cfg:regie.preset(i)})
+const initial=()=>Array.from({length:pi?2:6},(_,i)=>item(i))
 let out=initial(),busy=false, rev=0
+const box=pi?fleet({
+ self:parse(fs.readFileSync('/etc/synko-code','utf8')),dir:'cache-pi',screen:hdmi,
+ ports:/Raspberry Pi 3/.test(fs.readFileSync('/proc/device-tree/model','utf8'))?1:2,
+ read:()=>({out,media,mix:regie.mix})
+}):null
 const server=http.createServer(async(req,res)=>{
  const send=(s,b='')=>{res.writeHead(s);res.end(b)}
  res.setHeader('Cache-Control','no-store')
@@ -89,14 +96,25 @@ const server=http.createServer(async(req,res)=>{
  }else if(p==='action'&&size<4096){
  let b='';for await(const chunk of req)b+=chunk
  const cmd=JSON.parse(b)
- if(cmd.op==='screen'&&pi&&typeof cmd.v==='boolean')hdmi.arm(cmd.v)
- else if(cmd.op==='reset'){hdmi.arm(false);out=initial()}
+ if(cmd.op==='screen'&&pi&&typeof cmd.v==='boolean'){
+  if(!box.arm(cmd.v))return send(409,'Attends que chaque Raspberry soit prêt.')
+ }else if(pi&&box.follower.connected())return send(409,'Piloté par une autre régie')
+ else if(pi&&cmd.op==='pair'){
+  try{await box.add(cmd.v)}catch(e){return send(409,e.message)}
+  out.push(item(out.length),item(out.length+1))
+ }else if(pi&&cmd.op==='unpair'){
+  if(!await box.remove())return send(409,'Désactive les sorties avant le retrait.')
+  assign(out,media,{op:'split',ids:[out.length-2,out.length-1]})
+  out.splice(-2)
+ }else if(cmd.op==='reset'){box?.arm(false);out=out.map((_,i)=>item(i))}
+ else if(pi&&box.info().armed&&['send','source'].includes(cmd.op))return send(409,'Arrête les sorties HDMI avant de changer de fichier.')
  else if(!regie.handle(out,media,cmd,assign))return send(400)
+ if(pi&&['send','source','reset'].includes(cmd.op))for(const p of box.peers){p.ready=false;p.version=(p.version||0)+1}
  }else return send(400)
  rev++
  }else if(!['GET','HEAD'].includes(req.method))return send(405)
  if(['state','action','upload'].includes(p)){
- res.setHeader('Content-Type','application/json');return send(200,JSON.stringify({out,media,pi,display:hdmi.status(),mix:regie.mix,network:regie.network(),now:Date.now(),rev,uploaded}))
+ res.setHeader('Content-Type','application/json');return send(200,JSON.stringify({out,media,pi,fleet:box?.info(),display:hdmi.status(),mix:regie.mix,network:regie.network(),now:now(),rev,uploaded}))
  }
  if(p==='qr'){res.setHeader('Content-Type','image/png');return send(200,await qr.toBuffer(url,{width:300}))}
  const pic=/^(photo|thumb)\/([a-f0-9-]+)$/.exec(p)
@@ -126,6 +144,6 @@ const server=http.createServer(async(req,res)=>{
  const stream=fs.createReadStream(file,{start,end});res.on('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res)
  }catch(e){if(!res.headersSent)send(400);else res.destroy()}
 })
-if(pi)setInterval(()=>hdmi.refresh(out,media,regie.mix),300)
+if(pi)setInterval(()=>box.render(),12)
 init().then(()=>server.listen(port,ip,()=>{if(process.platform==='darwin'&&port===8765)fs.writeFileSync(require('./session.cjs'),JSON.stringify({url,key}),{mode:0o600})
  if(!pi)console.log(url);if(process.argv.includes('--ouvrir'))cp.spawn('open',[url])})).catch(e=>{console.error(e);process.exit(1)})

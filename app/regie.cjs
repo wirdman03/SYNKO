@@ -33,7 +33,9 @@ function handle(out,media,cmd,assign){
   if(![v.flipX,v.flipY,v.mute].every(x=>typeof x==='boolean'))return false
   if(![v.gain,v.zoom,v.x,v.y].every(Number.isInteger)||v.gain<0||v.gain>100||v.zoom<25||v.zoom>300||Math.abs(v.x)>100||Math.abs(v.y)>100)return false
   const cfg=preset(i);for(const k of Object.keys(cfg))cfg[k]=v[k]
-  out[i].cfg=cfg;silence(out,i);return true
+  out[i].cfg=cfg;silence(out,i)
+  if(!cfg.mute&&out[i^1].cfg.route===cfg.route)out[i^1].cfg.mute=true
+  return true
  }
  const prev=out.map(x=>x.id)
  if(!assign(out,media,cmd))return false

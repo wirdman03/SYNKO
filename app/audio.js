@@ -36,7 +36,7 @@ export function unlock(){
  if(!ctx){
   ctx=new AudioContext()
   master=ctx.createGain();master.gain.value=0;master.connect(ctx.destination)
-  for(let i=0;i<6;i++){
+  for(let i=0;i<30;i++){
    const el=new Audio(),gain=ctx.createGain()
    el.preload='auto';el.loop=true
    ctx.createMediaElementSource(el).connect(gain).connect(master)
@@ -56,6 +56,7 @@ export function follow(data,listen,warn){
  const now=ctx.currentTime
  master.gain.setTargetAtTime(data.mix.master/100,now,.012)
  inputs.forEach((ch,i)=>{
+  if(!data.out[i]){release(ch);ch.el.pause();return}
   const {el,gain}=ch,x=data.out[i],cfg=x.cfg,m=data.media.find(y=>y.id===x.id)
   const channel=Math.floor(i/2)*2+cfg.route-1
   const on=!cfg.mute&&m?.audio==='ready'&&(listen===-1||listen===channel)

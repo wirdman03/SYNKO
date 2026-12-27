@@ -19,6 +19,36 @@ if ! test -f /opt/synko-installed; then
  touch /opt/synko-installed
 fi
 umask 077
+code=/etc/synko-code
+if ! test -s "$code"; then
+ a=$(( 1 + 16#$(openssl rand -hex 2) % 254 ))
+ b=$(( 1 + 16#$(openssl rand -hex 2) % 254 ))
+ secret=$(openssl rand -base64 16 | tr '+/' '-_' | tr -d '=')
+ printf '%s.%s %s\n' "$a" "$b" "$secret" > "$code.tmp"
+ chown root:synko "$code.tmp"
+ chmod 640 "$code.tmp"
+ mv "$code.tmp" "$code"
+fi
+lan=/etc/NetworkManager/system-connections/synko-lan.nmconnection
+if ! test -s "$lan"; then
+ cat > "$lan.tmp" <<CFG
+[connection]
+id=SYNKO-LAN
+uuid=$(cat /proc/sys/kernel/random/uuid)
+type=ethernet
+interface-name=eth0
+autoconnect=true
+autoconnect-priority=999
+[ipv4]
+method=manual
+address1=169.254.$(cut -d' ' -f1 "$code")/16
+dad-timeout=1200
+never-default=true
+[ipv6]
+method=disabled
+CFG
+ mv "$lan.tmp" "$lan"
+fi
 profile=/etc/NetworkManager/system-connections/synko.nmconnection
 if ! test -s "$profile"; then
  ssid="SYNKO-$(openssl rand -hex 3)"
@@ -54,6 +84,8 @@ iw reg set CH
 rfkill unblock wifi
 nmcli radio wifi on
 nmcli connection reload
+if test -d /sys/class/net/eth0; then nmcli --wait 12 connection up SYNKO-LAN ifname eth0 || true; fi
 nmcli --wait 45 connection up SYNKO ifname wlan0
 setterm --blank 0 </dev/tty1 >/dev/tty1 || true
 printf '\033[2J\033[H\n   SYNKO  /  REGIE LOCALE\n\n   Wi-Fi     %s\n   Cle       %s\n   Adresse   http://10.42.0.1:8760/\n\n   Reste connecte sans Internet.\n' "$(sed -n 's/^ssid=//p' "$profile")" "$(sed -n 's/^psk=//p' "$profile")" >/dev/tty1
+printf '\n   Code de liaison Ethernet (prive)     %s\n' "$(cat "$code")" >/dev/tty1

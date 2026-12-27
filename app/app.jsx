@@ -14,12 +14,30 @@ import React,{useState as state,useEffect as effect,useRef as ref} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Play,Pause,RotateCcw,Monitor,Upload,Link2,Layers,Film,Smartphone,X,Maximize,ChevronDown,Wifi,Repeat2,Clapperboard,LayoutGrid,Cpu,Check,Settings,Image as Photo,Plus,CheckSquare,Square,Images,Activity,RefreshCw,ChevronRight,ArrowLeft,AlertCircle,Search,MoreHorizontal,Calendar,Camera,Projector,Unlink,ArrowRight} from 'lucide-react'
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
-const groups=['','A','B','C','D','E','F'],colors=['#b1bac6','#64e7bc','#af9aff','#ffad6f','#7bd6ff','#ff93be','#f5dd73']
+const groups=['',...Array.from('ABCDEFGHIJKLMNO')],colors=['#b1bac6','#64e7bc','#af9aff','#ffad6f','#7bd6ff','#ff93be','#f5dd73']
 const groupName=g=>g?'Groupe '+g:'Indépendant'
-const num=i=>'0'+(Math.floor(i/2)+1), label=i=>'Pi '+num(i)+' · HDMI '+(i%2+1)
+const num=i=>String(Math.floor(i/2)+1).padStart(2,'0'), label=i=>'Pi '+num(i)+' · HDMI '+(i%2+1)
 let offset=0,latest=0
 const position=(x,time)=>x.t+(x.start?Math.max(0,(time+offset-x.start)/1000):0)
-const all=[0,1,2,3,4,5]
+function Fleet({f,act}){
+ const [code,setCode]=state(''),[waiting,wait]=state(false),[error,say]=state('')
+ async function add(){
+  wait(true);say('')
+  const result=await act('pair',[],code.trim())
+  if(result)setCode('')
+  else say('Ajout refusé. Vérifie le code, le câble Ethernet et que le Pi est libre.')
+  wait(false)
+ }
+ return <div className="fleet"><b>Raspberry connectés · {1+f.peers.filter(p=>p.ready).length}/15</b>
+ <p>Relie les Pi au même switch Ethernet isolé. Saisis le code de liaison affiché sur le moniteur du Pi à ajouter.</p>
+ {f.peers.map((p,i)=><p key={i}>Pi {num(2*i+2)} · {p.state} {p.rtt!=null?' · réseau '+p.rtt+' ms':''}</p>)}
+ {f.armed?<p>Arrête les sorties avant de modifier le réseau.</p>:!f.following&&<>
+ {f.peers.length<14&&<><input type="text" placeholder="Code de liaison" aria-label="Code de liaison" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={code} onChange={e=>setCode(e.target.value)}/>
+ <button disabled={waiting||!code.trim()} onClick={add}>Ajouter un Raspberry</button></>}
+ {error&&<p role="alert">{error}</p>}
+ {!!f.peers.length&&<button disabled={waiting} onClick={()=>act('unpair',[])}>Retirer le dernier Pi</button>}</>}
+ </div>
+}
 const title=i=>'Raspberry '+num(i)+' · HDMI '+(i%2+1)
 const toggle=(list,i)=>list.includes(i)?list.filter(j=>j!==i):[...list,i]
 const name=m=>m.name
@@ -58,7 +76,7 @@ function Card({tune,i,x,m,media,act,selected,pick,change,importFile,diagnostic,u
   if(slides){const timer=setInterval(render,100);return()=>clearInterval(timer)}
  },[i,x,m.preview])
  const g=x.g,desc=slides?'Diaporama · '+slides.length+' photos':name(m)
- return <article style={{'--group':g?colors[groups.indexOf(g)]:'var(--edge)'}} className={(selected?'selected ':'')+(drag?'drag ':'')+(g?'linked':'')}
+ return <article style={{'--group':g?colors[(groups.indexOf(g)-1)%6+1]:'var(--edge)'}} className={(selected?'selected ':'')+(drag?'drag ':'')+(g?'linked':'')}
  onDragOver={e=>{e.preventDefault();e.stopPropagation();setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDrag(false)}}
  onDrop={e=>{e.preventDefault();e.stopPropagation();setDrag(false);upload(e.dataTransfer.files,i)}}>
  <div className="top"><button className="check" aria-pressed={selected} aria-label={'Sélectionner '+title(i)} onClick={pick}>{selected?<CheckSquare/>:<Square/>} HDMI {i%2+1}</button>
@@ -122,13 +140,15 @@ function App(){
  if(s.now<latest)return
  const rtt=Date.now()-time,delta=s.now-time-rtt/2
  if(!latest||rtt<300)offset=!latest||Math.abs(delta-offset)>400?delta:offset*.85+delta*.15
+ if(data&&data.out.length>s.out.length){select([]);show('');to([])}
  latest=s.now;live(true);s.network.name='SYNKO-0'+(s.network.host+1)
- set(old=>old?.rev===s.rev&&old.display===s.display?old:s)
+ set(old=>old?.rev===s.rev&&old.display===s.display&&JSON.stringify(old.fleet)===JSON.stringify(s.fleet)?old:s)
  }
  async function request(path,arg){
  const time=Date.now()
  try{
  const res=await fetch(path,{...arg,signal:AbortSignal.timeout(4500)})
+ if(res.status===409){notify(await res.text());return false}
  if(!res.ok)throw Error()
  accept(await res.json(),time);return true
  }catch{live(false);if(arg)notify('Commande non confirmée. Vérifie la connexion.')}
@@ -190,6 +210,9 @@ function App(){
  if(!data)return <main>{online?'Connexion…':'Connexion à la régie…'}</main>
  const {out,media}=data,get=id=>media.find(m=>m.id===id)
  const pages=['Écrans','Médiathèque','Réglages'],icons=[Monitor,Images,Settings]
+ const devices=data.pi?[{ports:data.fleet.ports,state:data.display},...data.fleet.peers]:Array(3).fill({ports:2})
+ const slots=i=>devices[i/2].ports===1?[i]:[i,i+1]
+ const starts=devices.map((_,k)=>k*2),all=starts.flatMap(slots)
  const selected=sel.length>0,ids=selected?sel:all
  function navigate(i){tell('');tab(i);select([]);window.scrollTo(0,0)}
  const notice=(busy||msg)?<div className="notice" role="status">{busy||msg}</div>:null
@@ -199,7 +222,7 @@ function App(){
  return <div onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();upload(e.dataTransfer.files,panel==='library'?target:null)}}>
  <input type="file" hidden ref={file} accept="video/*,.mp4,.mov,.avi,.mkv,.webm,.m4v,.ts,.mts,.m2ts,.mpg,.mpeg,.h264,.hevc,.wmv,.flv,image/jpeg,image/png,image/webp" onChange={e=>{upload(e.target.files,where.current);e.target.value=''}}/>
  <header><div className="wrap">
- <strong><SynkoLogo/> <small>V2.1</small></strong>
+ <strong><SynkoLogo/> <small>V2.2</small></strong>
  <nav>{pages.map((p,i)=>{const Icon=icons[i];return <button className={page===i?'active':''} aria-current={page===i?'page':undefined} key={p} onClick={()=>navigate(i)}><Icon/>{p}</button>})}</nav>
  <button className="phone" onClick={()=>show('qr')}><Smartphone/>Téléphone</button>
  </div></header>
@@ -207,20 +230,23 @@ function App(){
  {!online&&<div role="alert">Connexion perdue · tentative de reconnexion…</div>}
  <div className="heading"><h1>{pages[page]}</h1>{page!==2&&<button className="primary" disabled={!!busy} onClick={()=>openFile()}><Plus/>Importer</button>}</div>
  <div hidden={page!==0}>
- <div className="statusLine"><div className="sub"><i className={online?'dot':'off'}/> {data.pi?'Régie sur Pi · 6 aperçus':'Simulation · 3 Raspberry virtuels · 6 sorties'}</div>
+ <div className="statusLine"><div className="sub"><i className={online?'dot':'off'}/> {data.pi?devices.length+' Raspberry · '+all.length+' sorties':'Simulation · 3 Raspberry virtuels · 6 sorties'}</div>
  <button className="compactSwitch" aria-pressed={compact} onClick={()=>grid(!compact)}><LayoutGrid/>{compact?'Détails':'Grille'}</button></div>
- {data.pi&&<div className="bench"><b>SYNKO · Pi local</b><p>Seules les sorties du premier panneau pilotent ce Pi. Test muet, image originale sans recadrage. Branche les écrans avant activation. Les autres Pi restent simulés. État HDMI · {data.display}</p><button onClick={()=>act('screen',[],data.display==='désarmé')}>{data.display==='désarmé'?'Activer le test HDMI':'Arrêter le test HDMI'}</button></div>}
+ {data.pi&&<div className="bench"><b>{data.fleet.following?'Piloté par une autre régie':'Sorties physiques'}</b>
+ <p>{data.fleet.warning||'Note les codes avant activation. Le son est coupé par défaut.'}</p>
+ {data.fleet.following?<button onClick={()=>act('screen',[],false)}>Arrêt local HDMI</button>:<><button disabled={!data.fleet.armed&&data.fleet.peers.some(p=>!p.ready)} onClick={()=>act('screen',[],!data.fleet.armed)}>{data.fleet.armed?'Arrêter toutes les sorties HDMI':'Activer les sorties HDMI'}</button>
+ <button onClick={()=>show('wifi')}>Gérer les Raspberry · {devices.length}/15</button></>}</div>}
  <div className="quick">
- <button onClick={()=>show('wifi')}><Wifi/>{data.network.name}<span>{data.network.paired.length}/3</span></button>
+ <button onClick={()=>show('wifi')}><Wifi/>{data.pi?'Réseau Ethernet':data.network.name}<span>{data.pi?devices.length+'/15':data.network.paired.length+'/3'}</span></button>
  <button className={enabled?'chosen':''} onClick={()=>show('mix')}>{enabled?<Volume2/>:<VolumeX/>}Son</button>
  </div>
  <div className="toolbar">
  <button onClick={()=>act('play',all)}><Play/>Tout lire</button><button onClick={()=>act('pause',all)}><Pause/>Tout suspendre</button>
- <button className="right" onClick={()=>select(sel.length===6?[]:all)}><CheckSquare/>{sel.length===6?'Désélectionner':'Tout sélectionner'}</button>
+ <button className="right" onClick={()=>select(sel.length===all.length?[]:all)}><CheckSquare/>{sel.length===all.length?'Désélectionner':'Tout sélectionner'}</button>
  </div>
  <p className="help">Touche un aperçu pour changer de média, ou la roue dentée pour régler l’image et le son.</p>
- <div className={compact?"screens compact":"screens"}>{[0,2,4].map(i=><div className="device" key={i}><h2><Cpu/>Raspberry {num(i)}</h2>
- {[i,i+1].map(j=><Card tune={()=>{tune(j);show('tune')}} key={j} i={j} x={out[j]} m={get(out[j].id)} media={media} act={act} selected={sel.includes(j)} pick={()=>select(toggle(sel,j))} change={()=>browse(j)} importFile={()=>openFile(j)} diagnostic={diagnostic} upload={upload} busy={busy}/>)}</div>)}</div>
+ <div className={compact?"screens compact":"screens"}>{starts.map(i=><div className="device" key={i}><h2><Cpu/>Raspberry {num(i)}</h2>{data.pi&&<small>{devices[i/2].state}</small>}
+ {slots(i).map(j=><Card tune={()=>{tune(j);show('tune')}} key={j} i={j} x={out[j]} m={get(out[j].id)} media={media} act={act} selected={sel.includes(j)} pick={()=>select(toggle(sel,j))} change={()=>browse(j)} importFile={()=>openFile(j)} diagnostic={diagnostic} upload={upload} busy={busy}/>)}</div>)}</div>
  <button onClick={()=>{grid(false);details(!diagnostic)}}><Activity/>{diagnostic?'Masquer le diagnostic':'Diagnostic'}</button>
  </div>
  {page===1&&<>
@@ -228,13 +254,13 @@ function App(){
  {photos.length>=2&&<button onClick={()=>{choose([]);show('slides')}}><Images/>Créer un diaporama</button>}
  {gallery()}</>}
  {page===2&&<div className="settings">
- <section><h2>Réseau Wi-Fi</h2><Network net={data.network} act={act}/></section>
+ <section><h2>Réseau</h2>{(data.pi?<Fleet f={data.fleet} act={act}/>:<Network net={data.network} act={act}/>)}</section>
  <section><h2>Régie</h2>
  <button onClick={()=>show('mix')}><Volume2/>Son et préécoute<ChevronRight/></button>
  <button onClick={()=>show('qr')}><Smartphone/>Connecter un téléphone<ChevronRight/></button>
  <button onClick={()=>{details(!diagnostic);grid(false);navigate(0)}}><Activity/>{diagnostic?'Masquer':'Afficher'} le diagnostic<ChevronRight/></button>
  <button onClick={()=>show('reset')}><RotateCcw/>Réinitialiser les écrans<ChevronRight/></button>
- <details><summary>Informations techniques</summary><p>Le réseau multi-Pi est simulé. Aperçus à 24 images/s. Le son est coupé par défaut. La synchronisation vaut dans cette page. La découverte réseau de nouveaux appareils reste à développer.</p></details></section>
+ <details><summary>Informations techniques</summary><p>Aperçus à 24 images/s. Sur Pi, la régie envoie les fichiers puis les commandes par Ethernet. Le calage logiciel ne garantit pas une synchronisation à l’image près. Le cadrage concerne les aperçus.</p></details></section>
  </div>}
  </main>
  {selected&&page===0&&<aside>
@@ -242,22 +268,22 @@ function App(){
  <div className="actions">
  <button onClick={()=>browse()}><Images/>Média</button>
  {sel.length>1&&<button className="primary" onClick={async()=>{if(await act('join',sel)){select([]);notify('Écrans synchronisés')}}}><Link2/>Synchroniser</button>}
- {sel.some(i=>out[i].g)&&<button onClick={async()=>{if(await act('split',sel))select([])}}><Unlink/>Dissocier</button>}
+ {sel.some(i=>out[i]?.g)&&<button onClick={async()=>{if(await act('split',sel))select([])}}><Unlink/>Dissocier</button>}
  {['play','pause','restart'].map((op,i)=>{const Icon=[Play,Pause,RotateCcw][i];return <button key={op} aria-label={['Lire la sélection','Pause sélection','Relancer la sélection'][i]} onClick={()=>act(op,ids)}><Icon/></button>})}
  </div>
  {linkedOthers.length>0&&<small>Lecture et pause pilotent aussi les écrans liés.</small>}
  </aside>}
  {!panel&&notice}
- {panel&&<Modal heading={{tune:title(device),mix:'Son et préécoute',wifi:'Réseau Wi-Fi',library:target===null?'Choisir un média':title(target),send:'Où diffuser ce média ?',qr:'Accès téléphone',slides:'Créer un diaporama',reset:'Réinitialiser les écrans ?'}[panel]} close={()=>show('')}>
- {panel==='wifi'&&<Network net={data.network} act={act}/>}
- {panel==='tune'&&<Tune i={device} m={get(out[device].id)} x={out[device]} act={act} enable={enable} done={()=>show('')}/>}
+ {panel&&<Modal heading={{tune:title(device),mix:'Son et préécoute',wifi:'Réseau',library:target===null?'Choisir un média':title(target),send:'Où diffuser ce média ?',qr:'Accès téléphone',slides:'Créer un diaporama',reset:'Réinitialiser les écrans ?'}[panel]} close={()=>show('')}>
+ {panel==='wifi'&&(data.pi?<Fleet f={data.fleet} act={act}/>:<Network net={data.network} act={act}/>)}
+ {panel==='tune'&&<Tune physical={data.pi} ports={devices[Math.floor(device/2)]?.ports} i={device} m={get(out[device].id)} x={out[device]} act={act} enable={enable} done={()=>show('')}/>}
  {panel==='mix'&&<Mix data={data} act={act} listen={listen} filter={filter} enabled={enabled} enable={enable} disable={disable}/>}
  {panel==='library'&&gallery(target)}
  {panel==='send'&&<>
  <div className="summary"><Thumb m={get(choice[0])}/><b>{choice.length>1?'Diaporama · '+choice.length+' photos':get(choice[0]).name}</b></div>
- <div className="dest">{[0,2,4].map(i=><div key={i}><h3>Raspberry {num(i)}</h3>
- {[i,i+1].map(j=><button key={j} aria-label={title(j)} aria-pressed={dest.includes(j)} className={dest.includes(j)?'chosen':''} onClick={()=>to(toggle(dest,j))}>{dest.includes(j)?<CheckSquare/>:<Square/>}HDMI {j%2+1}</button>)}</div>)}</div>
- <button className="text" onClick={()=>to(dest.length===6?[]:all)}>{dest.length===6?'Tout désélectionner':'Tout sélectionner'}</button>
+ <div className="dest">{starts.map(i=><div key={i}><h3>Raspberry {num(i)}</h3>
+ {slots(i).map(j=><button key={j} aria-label={title(j)} aria-pressed={dest.includes(j)} className={dest.includes(j)?'chosen':''} onClick={()=>to(toggle(dest,j))}>{dest.includes(j)?<CheckSquare/>:<Square/>}HDMI {j%2+1}</button>)}</div>)}</div>
+ <button className="text" onClick={()=>to(dest.length===all.length?[]:all)}>{dest.length===all.length?'Tout désélectionner':'Tout sélectionner'}</button>
  {dest.length>1&&<label className="sync"><input type="checkbox" checked={link} onChange={e=>tie(e.target.checked)}/>Synchroniser ces écrans</label>}
  {dest.some(i=>out[i].g&&(!link||dest.length===1||out.some((x,j)=>x.g===out[i].g&&!dest.includes(j))))&&<p>Les écrans choisis quitteront leur groupe actuel.</p>}
  <button className="primary confirm" disabled={!dest.length} onClick={send}><Play/>Diffuser{dest.length?' sur '+dest.length+' écran'+(dest.length>1?'s':''):''}</button>
@@ -267,8 +293,8 @@ function App(){
  <div className="gallery">{photos.map(m=><button key={m.id} className={'tile '+(choice.includes(m.id)?'chosen':'')} onClick={()=>choose(toggle(choice,m.id))}><div><Thumb m={m}/></div><b>{choice.includes(m.id)?(choice.indexOf(m.id)+1)+' · ':''}{name(m)}</b></button>)}</div>
  <label className="sync">Secondes par photo<input type="number" min="1" max="3600" value={seconds} onChange={e=>delay(e.target.value)}/></label>
  <button className="primary confirm" disabled={choice.length<2||!(Number.isInteger(+seconds)&&+seconds>=1&&+seconds<=3600)} onClick={()=>sendDialog(choice,sel)}>Choisir les écrans<ArrowRight/></button></>}
- {panel==='qr'&&<><p>Connecte ton téléphone au même réseau que la régie puis scanne ce code.</p><img className="qr" src="qr" alt="QR code de la régie V2.1"/><p>Ce lien privé permet de voir les médias et de piloter la session.</p></>}
- {panel==='reset'&&<><p>Les six mires seront remises en pause et les groupes dissociés. La médiathèque sera conservée.</p><button onClick={async()=>{if(await act('reset',[])){show('');navigate(0)}}}>Réinitialiser</button></>}
+ {panel==='qr'&&<><p>Connecte ton téléphone au même réseau que la régie puis scanne ce code.</p><img className="qr" src="qr" alt="QR code de la régie V2.2"/><p>Ce lien privé permet de voir les médias et de piloter la session.</p></>}
+ {panel==='reset'&&<><p>Les mires seront remises en pause et les groupes dissociés. La médiathèque sera conservée.</p><button onClick={async()=>{if(await act('reset',[])){show('');navigate(0)}}}>Réinitialiser</button></>}
  {notice}
  </Modal>}
  </div>
