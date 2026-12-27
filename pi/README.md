@@ -24,3 +24,9 @@ sha256sum SYNKO.img.xz > SYNKO.img.xz.sha256
 ```
 
 Les versions apt peuvent évoluer. Vérifier les dépendances et les licences avant redistribution. Le premier démarrage installe les paquets embarqués, désactive l’assistant interactif et cloud-init, crée un compte système et un profil NetworkManager local pour la Suisse. Pas de personnalisation Imager. La clé est générée sur le Pi et affichée sur la console. Tester sur un banc isolé. Conserver la carte précédente pour revenir en arrière.
+
+## Ajouts de la version 2.3
+
+Le script d’injection installe aussi radio.py et synko-radio.service. Le service gère le profil wlan0 en mode borne ou lecteur, réserve les adresses fixes des lecteurs en dehors du pool DHCP et lance le serveur DHCP uniquement en mode borne. Les réglages visent la Suisse et la bande 2,4 GHz. La régie HTTPS écoute sur 8762 et l’ancien port 8760 redirige vers elle. TCP 8761 sert aux lecteurs autorisés. Les fichiers de configuration contenant des secrets restent sur la carte.
+
+Pour valider les générateurs sans activer la radio, utilise `python3 -I tests/radio.py` dans le système ARM64 avec nmcli. Lance aussi `npm test` à la racine des sources. Teste le démarrage, l’admission radio, le retour au réseau de secours et la dérive sur un banc isolé avant usage.
