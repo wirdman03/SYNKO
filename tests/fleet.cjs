@@ -59,3 +59,15 @@ test('15 Pi sur boucles locales TLS, 30 sorties, copie, horloges, arrêt et refu
  await wait(500)
  assert.ok(!main.info().armed&&!screens.some(s=>s.on))
 })
+test('retirer une réservation Wi-Fi avant la première connexion',async t=>{
+ const dir=fs.mkdtempSync(require('os').tmpdir()+'/synko-reserve-')
+ const main=fleet({self:{host:'127.0.0.1',secret:token()},local:true,dir,screen:{},ports:2,port:0,read:()=>({media:[],out:[]})})
+ t.after(()=>main.close())
+ main.attach({host:'127.0.0.1',secret:token(),slot:1,ports:2})
+ let called=false
+ main.peers[0].send=async()=>{called=true}
+ assert.equal(await main.propagate({}),1)
+ assert.ok(await main.remove(0))
+ assert.ok(!called)
+ assert.equal(main.peers.length,0)
+})

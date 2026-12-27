@@ -23,6 +23,11 @@ function client({host,secret,port=8761}){
      res.on('error',no).on('data',b=>{s+=b;if(s.length>8192)res.destroy(Error())})
      res.on('end',()=>{try{if(res.statusCode!==200)throw Error(s);ok(JSON.parse(s))}catch(e){no(e)}})
     })
+   // Le délai socket ne démarre pas toujours pendant la résolution du voisin.
+   const deadline=setTimeout(()=>req.destroy(Error('Connexion indisponible')),file?8000:1600)
+   const clear=()=>clearTimeout(deadline)
+   req.once('close',clear)
+   if(file)req.once('socket',s=>{if(s.connecting)s.once('secureConnect',clear);else clear()})
    req.on('error',no).setTimeout(file?20000:1000,()=>req.destroy(Error('Délai dépassé')))
    if(file)pipeline(fs.createReadStream(file),req).catch(no)
    else req.end(data)
@@ -118,7 +123,7 @@ function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=fal
   peers.push({...api,host:peer.host,slot:peer.slot,ports:peer.ports,state:'Connexion',samples:[],last:0})
  }
  async function propagate(ap){
-  const results=await Promise.allSettled(peers.filter(p=>p.slot).map(p=>p.send({session,radio:ap})))
+  const results=await Promise.allSettled(peers.filter(p=>p.slot).map(p=>p.last&&clock()-p.last<1500?p.send({session,radio:ap}):Promise.reject(Error('Hors ligne'))))
   return results.filter(r=>r.status==='rejected').length
  }
  async function add(code){
@@ -136,8 +141,11 @@ function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=fal
  async function remove(index=peers.length-1){
   if(armed||adding||!peers.length)return false
   if(!Number.isInteger(index)||!peers[index])return false
-  const [p]=peers.splice(index,1);p.closed=true
-  try{await p.send({session,release:true})}catch{}p.close()
+  const p=peers[index]
+  p.closed=true
+  try{if(p.last&&clock()-p.last<1500)await p.send({session,release:true})}catch{}
+  p.close()
+  peers.splice(index,1)
   return true
  }
  async function poll(p,index){
