@@ -2,7 +2,7 @@
 
 **Bêta de banc, à valider sur Raspberry physique.** Une seule image ARM64 pour les trois modèles visés. Le mot de passe Wi-Fi est créé sur chaque carte au premier démarrage.
 
-1. Télécharge [SYNKO-2.3-beta3-arm64.img.xz](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3/SYNKO-2.3-beta3-arm64.img.xz). Laisse le fichier compressé.
+1. Télécharge [SYNKO-2.3-beta3-r1-arm64.img.xz](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3.1/SYNKO-2.3-beta3-r1-arm64.img.xz). Laisse le fichier compressé.
 2. Dans [Raspberry Pi Imager](https://www.raspberrypi.com/software/), sélectionne ton modèle, puis **Utiliser une image personnalisée** et ce fichier. Choisis une microSD de test vide (16 Go conseillés ou plus). L’écriture efface la carte sélectionnée. Ignore la personnalisation et laisse Imager vérifier l’écriture.
 3. Branche un moniteur de contrôle en HDMI avant d’allumer le Pi. Laisse finir l’installation hors ligne. Le nom SYNKO-xxxxxx et la clé Wi-Fi doivent apparaître sur le moniteur.
 4. Rejoins ce Wi-Fi depuis ton téléphone ou ton ordinateur et ouvre **https://10.42.0.1:8762/**. Reste connecté même si ton appareil indique « sans Internet ».

@@ -1,8 +1,8 @@
 ![SYNKO](app/web/SYNKO.png)
 
-# SYNKO · 2.3 bêta 3
+# SYNKO · 2.3 bêta 3 · révision 1
 
-## [⬇ Télécharger l’image Raspberry Pi · 806 Mio](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3/SYNKO-2.3-beta3-arm64.img.xz)
+## [⬇ Télécharger l’image Raspberry Pi · ARM64](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3.1/SYNKO-2.3-beta3-r1-arm64.img.xz)
 
 **Pi 3 B/B+, 4 B et 5 avec Wi-Fi et Ethernet · ARM64 · Bêta 3 à tester sur matériel**
 
@@ -12,7 +12,7 @@
 
 **[Ajouter des lecteurs en Wi-Fi et régler les mots de passe](https://github.com/wirdman03/SYNKO/wiki/WiFi)**
 
-[Installation détaillée](https://github.com/wirdman03/SYNKO/wiki/Installation) · [Notes de version](https://github.com/wirdman03/SYNKO/releases/tag/v2.3.0-beta.3) · [Empreinte SHA-256](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3/SYNKO-2.3-beta3-arm64.img.xz.sha256)
+[Installation détaillée](https://github.com/wirdman03/SYNKO/wiki/Installation) · [Notes de version](https://github.com/wirdman03/SYNKO/releases/tag/v2.3.0-beta.3.1) · [Empreinte SHA-256](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3.1/SYNKO-2.3-beta3-r1-arm64.img.xz.sha256)
 
 Régie vidéo locale pour distribuer des vidéos et des photos depuis un téléphone ou un ordinateur.
 
