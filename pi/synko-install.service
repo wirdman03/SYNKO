@@ -1,7 +1,7 @@
 [Unit]
 Description=SYNKO offline provisioning
 After=NetworkManager.service
-Wants=NetworkManager.service synko.service synko-display.service synko-dhcp.service
+Wants=NetworkManager.service synko.service synko-display.service synko-radio.service
 Before=synko.service synko-dhcp.service synko-display.service
 [Service]
 Type=oneshot

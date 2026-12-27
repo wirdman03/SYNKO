@@ -1,4 +1,4 @@
-// Un lien Ethernet par lecteur, sur un réseau de banc isolé.
+// Liaison TLS par lecteur, sur le Wi-Fi SYNKO ou le réseau Ethernet isolé.
 const https=require('node:https'),fs=require('node:fs'),crypto=require('node:crypto')
 const {pipeline}=require('node:stream/promises')
 const {Transform}=require('node:stream')
@@ -31,7 +31,7 @@ function client({host,secret,port=8761}){
  return {send,close:()=>agent.destroy()}
 }
 const validHash=h=>/^[0-9a-f]{64}$/.test(h)
-function receiver({host,port=8761,secret,dir,screen,ports,blocked,local=false,clock=now}){
+function receiver({rotate,host,port=8761,secret,dir,screen,ports,blocked,local=false,clock=now}){
  fs.mkdirSync(dir,{recursive:true})
  let session='',last=0,challenge=token(),active=false,writing=false,job=null,wanted=new Set()
  function stop(){
@@ -47,7 +47,7 @@ function receiver({host,port=8761,secret,dir,screen,ports,blocked,local=false,cl
   try{
    const size=Number(req.headers['content-length'])
    if(!local&&req.socket.localAddress!==host)return reply(403,'Interface incorrecte')
-   if(!Number.isSafeInteger(size)||size<=0||req.method!=='POST'||(!local&&!req.socket.remoteAddress.startsWith('169.254.')))return reply(403,'Refus')
+   if(!Number.isSafeInteger(size)||size<=0||req.method!=='POST'||(!local&&!(host.startsWith('10.42.0.')?req.socket.remoteAddress==='10.42.0.1':req.socket.remoteAddress.startsWith('169.254.'))))return reply(403,'Refus')
    if(blocked())return reply(409,'Pi déjà principal')
    if(req.url.startsWith('/file/')){
     const hash=req.url.slice(6)
@@ -68,6 +68,10 @@ function receiver({host,port=8761,secret,dir,screen,ports,blocked,local=false,cl
    const b=JSON.parse(raw)
    expire()
    if(!b.session||session&&session!==b.session)return reply(409,'Autre régie connectée')
+   if(b.radio){
+    if(active||!rotate||!session)return reply(409,'Régie indisponible')
+    rotate(b.radio);return reply(200,{ok:true})
+   }
    if(b.probe)return reply(200,{ports})
    if(b.release){stop();session='';return reply(200,{ok:true})}
    session=b.session;last=clock()
@@ -95,10 +99,10 @@ function receiver({host,port=8761,secret,dir,screen,ports,blocked,local=false,cl
   if(job)screen.refresh(job.out,job.files,job.mix,clock()+job.delta)
  }}
 }
-function fleet({source='.',self,screen,ports,read,dir,port=8761,local=false,clock=now}){
+function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=false,clock=now}){
  const session=token(),peers=[]
  let armed=false,warning='',adding=false
- const follower=receiver({...self,port,dir,screen,ports,local,clock,blocked:()=>armed||peers.length>0||adding})
+ const follower=receiver({...self,rotate,port,dir,screen,ports,local,clock,blocked:()=>armed||peers.length>0||adding})
  function disarm(reason=''){
   if(armed)screen.arm(false)
   armed=false;warning=reason
@@ -110,6 +114,13 @@ function fleet({source='.',self,screen,ports,read,dir,port=8761,local=false,cloc
   for(const p of peers)p.arm=p.challenge
   screen.arm(true);armed=true;warning='';return true
  }
+ function attach(peer,api=client(peer)){
+  peers.push({...api,host:peer.host,slot:peer.slot,ports:peer.ports,state:'Connexion',samples:[],last:0})
+ }
+ async function propagate(ap){
+  const results=await Promise.allSettled(peers.filter(p=>p.slot).map(p=>p.send({session,radio:ap})))
+  return results.filter(r=>r.status==='rejected').length
+ }
  async function add(code){
   if(armed||adding||follower.connected()||peers.length>=14)throw Error('Ajout impossible')
   const peer=parse(code)
@@ -118,13 +129,14 @@ function fleet({source='.',self,screen,ports,read,dir,port=8761,local=false,cloc
   const api=client(local?{...peer,host:'127.0.0.1',port:port+Number(peer.host.split('.').pop())}:peer)
   try{
    const info=await api.send({session,probe:true})
-   peers.push({...api,host:peer.host,ports:info.ports,state:'Connexion',samples:[],last:0})
+   peer.ports=info.ports;attach(peer,api);return peer
   }catch(e){api.close();throw Error('Vérifie le code et le câble Ethernet')}
   finally{adding=false}
  }
- async function remove(){
+ async function remove(index=peers.length-1){
   if(armed||adding||!peers.length)return false
-  const p=peers.pop();p.closed=true
+  if(!Number.isInteger(index)||!peers[index])return false
+  const [p]=peers.splice(index,1);p.closed=true
   try{await p.send({session,release:true})}catch{}p.close()
   return true
  }
@@ -143,7 +155,7 @@ function fleet({source='.',self,screen,ports,read,dir,port=8761,local=false,cloc
    if(p.samples.length>25)p.samples.shift()
    const best=p.samples.reduce((a,b)=>a.rtt<b.rtt?a:b)
    p.delta=best.offset;p.rtt=Math.round(best.rtt);p.last=end
-   p.challenge=r.challenge
+   p.challenge=r.challenge;p.ports=r.ports
    p.ready=!r.missing&&p.samples.length>=3&&best.rtt<100
    p.state=r.missing?p.error||'Copie en cours':!p.ready?'Mesure réseau':r.active?r.state:'Prêt'
    if(armed&&p.arm&&(!p.ready||p.arm!==r.challenge))disarm('Pi indisponible · réactive les sorties après vérification')
@@ -166,10 +178,10 @@ function fleet({source='.',self,screen,ports,read,dir,port=8761,local=false,cloc
    poll(p,i+1)
   })
  },120)
- return {add,remove,arm,peers,follower,render(){
+ return {add,attach,propagate,remove,arm,peers,follower,render(){
   if(follower.connected())follower.render()
   else if(armed){const d=read();screen.refresh(d.out,d.media,d.mix,clock())}
- },info:()=>({armed,warning,following:follower.connected(),ports,peers:peers.map(({ports,state,rtt,ready})=>({ports,state,rtt,ready}))}),
+ },info:()=>({armed,warning,following:follower.connected(),ports,peers:peers.map(({ports,state,rtt,ready,slot})=>({ports,state,rtt,ready,slot}))}),
  close(){clearInterval(timer);disarm();peers.forEach(p=>p.close());follower.server.close()}}
 }
 module.exports={fleet,receiver,parse,client,now,token}

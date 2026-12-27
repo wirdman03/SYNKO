@@ -6,7 +6,7 @@ test ! -e inject.commands
 sha256sum packages.tar synko.tar > synko.sha256
 touch cloud.disabled
 {
- for file in packages.tar synko.tar synko.sha256 pi/boot.sh pi/display.sh; do
+ for file in packages.tar synko.tar synko.sha256 pi/boot.sh pi/display.sh pi/radio.py; do
   echo "write $file /opt/$(basename "$file")"
  done
  echo "write cloud.disabled /etc/cloud/cloud-init.disabled"
@@ -24,6 +24,6 @@ touch cloud.disabled
 } >inject.commands
 debugfs -w -f inject.commands piroot.ext4
 e2fsck -fn piroot.ext4
-for file in packages.tar synko.tar synko.sha256 pi/boot.sh pi/display.sh; do
+for file in packages.tar synko.tar synko.sha256 pi/boot.sh pi/display.sh pi/radio.py; do
  debugfs -R "cat /opt/$(basename "$file")" piroot.ext4 | cmp - "$file"
 done

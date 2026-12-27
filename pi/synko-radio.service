@@ -1,0 +1,9 @@
+[Unit]
+Description=SYNKO Wi-Fi
+Requires=synko-install.service
+After=synko-install.service
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/radio.py
+Restart=always
+RestartSec=5
+UMask=0077

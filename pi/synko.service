@@ -8,7 +8,7 @@ RestartSec=4
 User=synko
 SupplementaryGroups=audio video render
 RuntimeDirectory=synko
-Environment=SYNKO_PI=1 SYNKO_IP=10.42.0.1 SYNKO_PORT=8760 SYNKO_HOME=/var/lib/synko DISPLAY=:0 XAUTHORITY=/run/synko.auth
+Environment=SYNKO_PI=1 SYNKO_IP=10.42.0.1 SYNKO_PORT=8762 SYNKO_HOME=/var/lib/synko DISPLAY=:0 XAUTHORITY=/run/synko.auth
 ExecStart=/usr/bin/node /opt/synko/app/serveur.cjs
 NoNewPrivileges=yes
 ProtectSystem=full

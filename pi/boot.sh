@@ -20,7 +20,7 @@ if ! test -f /opt/synko-installed; then
 fi
 umask 077
 code=/etc/synko-code
-if ! test -s "$code"; then
+if ! test -s "$code" || test -f /boot/firmware/SYNKO-RESET.txt; then
  a=$(( 1 + 16#$(openssl rand -hex 2) % 254 ))
  b=$(( 1 + 16#$(openssl rand -hex 2) % 254 ))
  secret=$(openssl rand -base64 16 | tr '+/' '-_' | tr -d '=')
@@ -30,7 +30,7 @@ if ! test -s "$code"; then
  mv "$code.tmp" "$code"
 fi
 lan=/etc/NetworkManager/system-connections/synko-lan.nmconnection
-if ! test -s "$lan"; then
+if ! test -s "$lan" || test -f /boot/firmware/SYNKO-RESET.txt; then
  cat > "$lan.tmp" <<CFG
 [connection]
 id=SYNKO-LAN
@@ -49,43 +49,16 @@ method=disabled
 CFG
  mv "$lan.tmp" "$lan"
 fi
-profile=/etc/NetworkManager/system-connections/synko.nmconnection
-if ! test -s "$profile"; then
- ssid="SYNKO-$(openssl rand -hex 3)"
- key=$(openssl rand -hex 8)
- cat > "$profile.tmp" <<CFG
-[connection]
-id=SYNKO
-uuid=$(cat /proc/sys/kernel/random/uuid)
-type=wifi
-interface-name=wlan0
-autoconnect=true
-autoconnect-priority=100
-[wifi]
-mode=ap
-band=bg
-channel=6
-ssid=$ssid
-[wifi-security]
-key-mgmt=wpa-psk
-proto=rsn;
-psk=$key
-[ipv4]
-address1=10.42.0.1/24
-method=manual
-never-default=true
-[ipv6]
-method=disabled
-CFG
- mv "$profile.tmp" "$profile"
+if test ! -s /etc/synko.crt || test ! -s /etc/synko.key; then
+ openssl req -x509 -newkey rsa:2048 -nodes -keyout /etc/synko.key -out /etc/synko.crt -days 3650 -subj /CN=SYNKO -addext 'subjectAltName=IP:10.42.0.1'
 fi
+chown root:synko /etc/synko.key /etc/synko.crt
+chmod 640 /etc/synko.key /etc/synko.crt
+python3 -I /opt/radio.py --init
 notice "Demarrage du Wi-Fi local..."
 iw reg set CH
 rfkill unblock wifi
 nmcli radio wifi on
 nmcli connection reload
 if test -d /sys/class/net/eth0; then nmcli --wait 12 connection up SYNKO-LAN ifname eth0 || true; fi
-nmcli --wait 45 connection up SYNKO ifname wlan0
 setterm --blank 0 </dev/tty1 >/dev/tty1 || true
-printf '\033[2J\033[H\n   SYNKO  /  REGIE LOCALE\n\n   Wi-Fi     %s\n   Cle       %s\n   Adresse   http://10.42.0.1:8760/\n\n   Reste connecte sans Internet.\n' "$(sed -n 's/^ssid=//p' "$profile")" "$(sed -n 's/^psk=//p' "$profile")" >/dev/tty1
-printf '\n   Code de liaison Ethernet (prive)     %s\n' "$(cat "$code")" >/dev/tty1
