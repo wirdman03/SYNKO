@@ -1,16 +1,17 @@
 # Dépannage sur banc
 
-| Symptôme | Première vérification |
+| Symptôme | Vérification |
 | --- | --- |
-| Wi-Fi invisible | Lis le message du moniteur privé. Attends la fin de l’installation et vérifie que le Pi a un Wi-Fi intégré. |
-| Téléphone connecté, page inaccessible | Choisis de rester connecté sans Internet. Saisis http://10.42.0.1:8760/ avec http et le port. Après un redémarrage, repars de cette adresse. |
-| Vidéo introuvable | Touche **Changer** sur la carte. Un doublon peut déjà être dans la médiathèque. |
-| Aperçu saccadé | Attends la fin des conversions et compare avec une mire, puis avec un petit MP4 H.264. |
-| Aperçu visible, moniteur noir | Vérifie l’entrée du moniteur et le câble. Branche les écrans avant **Activer le test HDMI**. Le statut du lecteur ne prouve pas que le moniteur reçoit le signal. |
-| Pas de son sur le moniteur | Le test HDMI est muet. Utilise la préécoute du navigateur. |
+| Wi-Fi invisible | Consulte le moniteur privé et attends la fin de l’installation. Vérifie que le Pi dispose du Wi-Fi intégré. |
+| Téléphone connecté, page inaccessible | Reste connecté sans Internet. Rouvre http://10.42.0.1:8760/ après un redémarrage. |
+| Ajout impossible | Vérifie le câble, le voyant du switch, la casse du code et l’absence d’un autre principal. Deux codes commençant par la même adresse indiquent un conflit. Prépare une carte vierge séparément pour un des deux Pi. |
+| Copie bloquée | Vérifie la place disponible sur la carte du lecteur et le câble Ethernet. La copie réserve une marge de 512 Mo. |
+| Aperçu visible, écran noir | Vérifie la bonne entrée du moniteur et le câble. Branche-le avant activation. Le statut du lecteur ne prouve pas la réception HDMI. |
+| Pas de son | Vérifie la présence de la piste, le HDMI choisi, le volume du moniteur, le niveau général et la règle d’une seule piste par groupe. Vérifie le message de la sortie. |
+| Décalage | Essaie le même MP4 H.264 court en 720p, attends la fin des conversions et compare les compteurs sur les moniteurs. |
 
-## Arrêt et retour arrière
+## Coupure et retour arrière
 
-**Tout suspendre** met les lectures en pause. **Arrêter le test HDMI** ferme les lecteurs et peut réafficher la clé Wi-Fi. Masque la projection au public avant cette action. Le test reste désarmé après un redémarrage. Les médias sont sur la carte et les affectations ne sont pas restaurées.
+En cas de perte de liaison, la régie désarme les sorties. Un lecteur isolé doit s’arrêter après environ 1,8 seconde sans commande. Vérifie les câbles puis réactive manuellement. Si le principal redémarre, ajoute de nouveau les Pi et refais les affectations. Les fichiers sont conservés. Les codes s’affichent au démarrage sur un moniteur privé.
 
-Il n’y a pas de bouton d’extinction système dans cette bêta. L’arrêt du test ne coupe pas le Pi. Pour revenir à l’installation précédente, une fois le Pi éteint et hors tension, remets l’ancienne microSD. Ne retire jamais une carte en cours d’écriture.
+L’arrêt HDMI ne met pas le système hors tension. La bêta n’a pas de bouton d’extinction système. Ne retire jamais une carte en cours d’écriture. Pour revenir en arrière, une fois le Pi éteint et hors tension, remets sa carte précédente ou prépare une autre carte avec la [bêta 1](https://github.com/wirdman03/SYNKO/releases/tag/v2.1.0-beta.1).

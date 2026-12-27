@@ -1,16 +1,16 @@
 ![SYNKO](app/web/SYNKO.png)
 
-# SYNKO · 2.1 bêta 1
+# SYNKO · 2.2 bêta 2
 
-## [⬇ Télécharger l’image Raspberry Pi · 806 Mio](https://github.com/wirdman03/SYNKO/releases/download/v2.1.0-beta.1/SYNKO-2.1-beta1-arm64.img.xz)
+## [⬇ Télécharger l’image Raspberry Pi · 806 Mio](https://github.com/wirdman03/SYNKO/releases/download/v2.2.0-beta.2/SYNKO-2.2-beta2-arm64.img.xz)
 
-**Pi 3, 4 et 5 avec Wi-Fi · ARM64 · Bêta 1 à tester sur matériel**
+**Pi 3 B/B+, 4 B et 5 avec Wi-Fi et Ethernet · ARM64 · Bêta 2 à tester sur matériel**
 
 1. Ouvre [Raspberry Pi Imager](https://www.raspberrypi.com/software/), puis choisis **Utiliser une image personnalisée** et le fichier `.img.xz` sans le décompresser.
 2. Écris sur une microSD vide de test, sans personnalisation. **La carte choisie sera effacée.**
 3. Branche un moniteur HDMI privé puis démarre le Pi. Rejoins le réseau et saisis la clé affichés à l’écran. Ouvre **http://10.42.0.1:8760/**.
 
-[Installation détaillée](https://github.com/wirdman03/SYNKO/wiki/Installation) · [Notes de version](https://github.com/wirdman03/SYNKO/releases/tag/v2.1.0-beta.1) · [Empreinte SHA-256](https://github.com/wirdman03/SYNKO/releases/download/v2.1.0-beta.1/SYNKO-2.1-beta1-arm64.img.xz.sha256)
+[Installation détaillée](https://github.com/wirdman03/SYNKO/wiki/Installation) · [Notes de version](https://github.com/wirdman03/SYNKO/releases/tag/v2.2.0-beta.2) · [Empreinte SHA-256](https://github.com/wirdman03/SYNKO/releases/download/v2.2.0-beta.2/SYNKO-2.2-beta2-arm64.img.xz.sha256)
 
 Régie vidéo locale pour distribuer des vidéos et des photos depuis un téléphone ou un ordinateur.
 
@@ -21,8 +21,11 @@ Régie vidéo locale pour distribuer des vidéos et des photos depuis un télép
 | 3 Raspberry virtuels, 6 aperçus, groupes et boucles | Simulation web |
 | Import, glisser-déposer, diaporama et préécoute | Navigateur |
 | Point d’accès autonome pour un Pi | Prévu dans l’image, à tester sur carte |
-| HDMI local | Essai muet sur le premier panneau, désarmé au démarrage |
-| Plusieurs Pi physiques synchronisés, audio HDMI et lecture USB automatique | Non implémentés |
+| [Régie Ethernet de 1 à 15 Pi](https://github.com/wirdman03/SYNKO/wiki/Synchronisation) | Copie locale et horloge commune, testées avec 15 instances logicielles |
+| [Audio HDMI](https://github.com/wirdman03/SYNKO/wiki/Medias) | Routage ALSA, muet au démarrage, à vérifier sur moniteur |
+| Lecture automatique USB | Non implémentée |
+
+**Banc de test uniquement.** Aucun démarrage physique validé. La synchro logicielle ne garantit pas une précision à l’image près. L’essai avec le périphérique ALSA fictif a signalé un décalage son/image. [Résultats et protocole de mesure](docs/Synchronisation.md). [Version précédente](https://github.com/wirdman03/SYNKO/releases/tag/v2.1.0-beta.1).
 
 ## Lancer la régie virtuelle
 
