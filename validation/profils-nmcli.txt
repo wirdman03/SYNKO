@@ -1,0 +1,11 @@
+nmcli tool, version 1.52.1
+Profil 1 192.168.71.20 nmcli
+Profil 2 192.168.71.21 nmcli
+Profil 3 192.168.71.22 nmcli
+Profil 4 192.168.71.23 nmcli
+Profil 5 192.168.71.24 nmcli
+Profil 6 192.168.71.25 nmcli
+OK 0
+OK 1
+OK 6
+OK 9

@@ -1,0 +1,80 @@
+
+> synko@2.3.0-beta.3.1 test
+> node --test tests/*.cjs
+
+TAP version 13
+# Subtest: invitation, reprise, rotation et plafond Wi-Fi
+ok 1 - invitation, reprise, rotation et plafond Wi-Fi
+  ---
+  duration_ms: 7.754916
+  ...
+# Subtest: authentification, cookie, révocation et limitation des tentatives
+ok 2 - authentification, cookie, révocation et limitation des tentatives
+  ---
+  duration_ms: 485.032625
+  ...
+# Subtest: nouvelle clé transmise dans une session TLS désarmée
+ok 3 - nouvelle clé transmise dans une session TLS désarmée
+  ---
+  duration_ms: 33.844875
+  ...
+# Subtest: Double HDMI · quatre lecteurs, bascule confirmée avant rembobinage et retour sans relance
+ok 4 - Double HDMI · quatre lecteurs, bascule confirmée avant rembobinage et retour sans relance
+  ---
+  duration_ms: 2.815208
+  ...
+# Subtest: deux HDMI ALSA, exclusion, silence et correction à la boucle
+ok 5 - deux HDMI ALSA, exclusion, silence et correction à la boucle
+  ---
+  duration_ms: 1.305416
+  ...
+# Subtest: 15 Pi sur boucles locales TLS, 30 sorties, copie, horloges, arrêt et refus de reconnexion active
+ok 6 - 15 Pi sur boucles locales TLS, 30 sorties, copie, horloges, arrêt et refus de reconnexion active
+  ---
+  duration_ms: 2456.43075
+  ...
+# Subtest: retirer une réservation Wi-Fi avant la première connexion
+ok 7 - retirer une réservation Wi-Fi avant la première connexion
+  ---
+  duration_ms: 0.742166
+  ...
+# Subtest: régie HTTP locale, origine, entrée UNIX et double appui
+ok 8 - régie HTTP locale, origine, entrée UNIX et double appui
+  ---
+  duration_ms: 3201.518958
+  ...
+# Subtest: routeur privé, adresses réservées, invitations, retour à la borne
+ok 9 - routeur privé, adresses réservées, invitations, retour à la borne
+  ---
+  duration_ms: 12.490625
+  ...
+# 11 sorties logiques, ms depuis GO [aller, retour] [[55.95,2057.8],[55.96,2057.81],[55.97,2057.82],[55.97,2057.82],[55.98,2057.82],[55.98,2057.82],[55.98,2057.82],[55.98,2057.82],[55.99,2057.82],[55.99,2057.82],[55.99,2057.82]]
+# Subtest: 6 instances TLS · 22 fichiers · 11 sorties · appui, retour et rupture
+ok 10 - 6 instances TLS · 22 fichiers · 11 sorties · appui, retour et rupture
+  ---
+  duration_ms: 7888.142625
+  ...
+# Subtest: armement refusé si un double manque, et arrêt si un accusé de réception manque
+ok 11 - armement refusé si un double manque, et arrêt si un accusé de réception manque
+  ---
+  duration_ms: 82.898916
+  ...
+# Subtest: groupe en cours de lecture, pause commune et séparation
+ok 12 - groupe en cours de lecture, pause commune et séparation
+  ---
+  duration_ms: 2.07975
+  ...
+# Subtest: sorties physiques désarmées
+ok 13 - sorties physiques désarmées
+  ---
+  duration_ms: 0.943
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8052.55575

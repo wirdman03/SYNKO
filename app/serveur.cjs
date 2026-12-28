@@ -5,6 +5,9 @@ process.chdir(home)
 for(const d of ['medias','photos','miniatures','imports','audio','trames'])fs.mkdirSync(d,{recursive:true})
 if(!fs.existsSync('public'))fs.symlinkSync(path.resolve(__dirname,'../public'),'public','dir')
 const pi=process.env.SYNKO_PI==='1'
+const demo=!pi&&process.env.SYNKO_ORANGERIE==='1'
+const {program,resolve}=require('./orangerie.cjs')
+const {allowed,address}=require('./router.cjs')
 const hdmi=require('./hdmi.cjs')
 const thumbs=require('./vignettes.cjs'),assign=require('./affectation.cjs')
 const {inspect,sound}=require('./inspection.cjs'),regie=require('./regie.cjs')
@@ -14,7 +17,7 @@ function prepare(m,changed){
  if(m.photo)m.preview='ready'
  else encode(m,changed)
 }
-const ip=process.env.SYNKO_IP||(process.platform==='darwin'?cp.execFileSync('/usr/sbin/ipconfig',['getifaddr','en0']).toString().trim():'127.0.0.1')
+let ip=demo?'127.0.0.1':process.env.SYNKO_IP||(process.platform==='darwin'?cp.execFileSync('/usr/sbin/ipconfig',['getifaddr','en0']).toString().trim():'127.0.0.1')
 const port=Number(process.env.SYNKO_PORT||8765), prefix='/'+crypto.randomBytes(16).toString('hex')+'/', url=(pi?'https://':'http://')+ip+':'+port+(pi?'/':prefix)
 const key=crypto.randomBytes(24).toString('hex')
 const media=['Azur','Corail','Iris','Jade','Ambre','Opale'].map((n,i)=>({id:String(i),name:'Mire '+n,d:10}))
@@ -25,7 +28,11 @@ async function digest(id){
 }
 const {prepare:encode}=require('./trames.cjs')
 let occupied=0
-const changed=()=>rev++
+const observers=new Set()
+const changed=()=>{
+ rev++
+ for(const res of observers)res.write('data: '+rev+'\n\n')
+}
 async function init(){
 for(const m of media)prepare(m,changed)
 for(const folder of ['medias/','photos/'])for(let f of fs.readdirSync(folder))if(/^[a-f0-9-]+\.json$/.test(f)){
@@ -41,24 +48,39 @@ for(const folder of ['medias/','photos/'])for(let f of fs.readdirSync(folder))if
 }
 const {fleet,now,parse}=require('./fleet.cjs')
 const item=i=>({id:String(i%6),g:'',t:0,start:0,cfg:regie.preset(i)})
-const initial=()=>Array.from({length:pi?2:6},(_,i)=>item(i))
+const initial=()=>Array.from({length:demo?12:pi?2:6},(_,i)=>item(i))
 let out=initial(),busy=false, rev=0
 const {read,access,radio,validAP,endpoint}=require('./access.cjs')
 const base=pi?JSON.parse(fs.readFileSync('/etc/synko-factory.json','utf8')):null
 const auth=pi?access(base):null,wifi=pi?radio(base):null
 const target=wifi?.cfg.target
+const readProgram=()=>({out,media,mix:regie.mix})
+const sim=demo?require('./simulation.cjs').simulate({read:readProgram}):null
 const box=pi?fleet({
  rotate:ap=>wifi.rotate(ap),
- self:target?{host:endpoint(target.slot),secret:target.secret}:parse(fs.readFileSync('/etc/synko-code','utf8')),dir:'cache-pi',screen:hdmi,
+ self:target?{host:target.main?address(target.main,target.slot):endpoint(target.slot),main:target.main,secret:target.secret}:parse(fs.readFileSync('/etc/synko-code','utf8')),dir:'cache-pi',screen:hdmi,
  ports:/Raspberry Pi 3/.test(fs.readFileSync('/proc/device-tree/model','utf8'))?1:2,
- read:()=>({out,media,mix:regie.mix})
-}):null
+ read:readProgram
+}):sim?.box
 function appendPeer(peer){
- box.attach(peer);out.push(item(out.length),item(out.length+1))
+ box.attach({...peer,localAddress:peer.slot&&wifi.cfg.router?wifi.cfg.router.main:undefined});out.push(item(out.length),item(out.length+1))
 }
 if(pi)wifi.cfg.peers.forEach(appendPeer)
+const show=box&&!target?program({box,media,screen:demo?sim.screens[0]:hdmi,get:()=>out,set:next=>{out=next},revision:changed}):null
 let changing=false
 const secure=pi?require('node:https').createServer({key:fs.readFileSync('/etc/synko.key'),cert:fs.readFileSync('/etc/synko.crt')}):http.createServer()
+function checkInterface(){
+ const state=read('/run/synko-radio.json')
+ const main=wifi.cfg.router?.main
+ const next=main&&state.role==='router'&&state.ip===main?main:process.env.SYNKO_IP
+ if(next!==ip){
+  const cert=next===main?'/etc/synko-'+main+'.crt':'/etc/synko.crt'
+  secure.setSecureContext({key:fs.readFileSync('/etc/synko.key'),cert:fs.readFileSync(cert)})
+  auth.clear();ip=next
+  if(box.info().armed)box.arm(false)
+ }
+}
+if(pi){checkInterface();setInterval(checkInterface,1000)}
 const server=secure.on('request',async(req,res)=>{
  const send=(s,b='')=>{res.writeHead(s);res.end(b)}
  res.setHeader('Cache-Control','no-store')
@@ -68,7 +90,7 @@ const server=secure.on('request',async(req,res)=>{
  try{
  if(req.headers.host!==ip+':'+port)return send(404)
  if(pi){
-  if(req.socket.localAddress!==ip||!req.socket.remoteAddress.startsWith('10.42.0.'))return send(403)
+  if(!allowed(req.socket.localAddress,req.socket.remoteAddress,ip))return send(403)
   if(await auth.gate(req,res,prefix,'https://'+req.headers.host))return
  }
  if(!req.url.startsWith(prefix))return send(404)
@@ -82,19 +104,26 @@ const server=secure.on('request',async(req,res)=>{
  const size=Number(req.headers['content-length'])
  if(!size)return send(400)
  if(pi&&p==='settings'&&size<=4096){
-  if(changing||box.info().armed||box.follower.connected())return send(409,'Arrête les sorties et attends la fin de la configuration.')
+  if(changing||box.info().armed||box.follower.connected()||show?.info().prepared||show?.info().preparing)return send(409,'Arrête les sorties et attends la fin de la configuration.')
   changing=true
   try{
    let raw='';req.setEncoding('utf8');for await(const chunk of req)raw+=chunk
    const {op,v,password}=JSON.parse(raw),addr=req.socket.remoteAddress
    const done=(message,invite)=>{rev++;res.setHeader('Content-Type','application/json');send(200,JSON.stringify({message,invite}))}
+   if(op==='router'){
+    if(!await auth.check(addr,password))return send(409,'Mot de passe administrateur incorrect.')
+    wifi.configure(v)
+    auth.clear()
+    return done(v?'Rejoins le routeur puis ouvre https://'+v.main+':8762/':'Rejoins la borne de ce Pi.')
+   }
    if(op==='admin'){
     if(!await auth.change(addr,password,v))return send(409,'Mot de passe actuel incorrect ou nouveau mot de passe invalide.')
     return done('Mot de passe modifié. Reconnecte-toi.')
    }
    if(op==='credentials'){
+    if(wifi.cfg.router)return send(409,'Utilise le réglage du routeur.')
     if(!validAP(v)||!await auth.check(addr,password))return send(409,'Vérifie le nom, la clé Wi-Fi et le mot de passe administrateur.')
-    const errors=await box.propagate(v)
+    const errors=wifi.cfg.router?0:await box.propagate(v)
     wifi.change(v);auth.clear()
     return done('Rejoins '+v.ssid+' avec la nouvelle clé.'+(errors?' '+errors+' lecteur(s) à reconfigurer avec leur invitation.':''))
    }
@@ -106,7 +135,7 @@ const server=secure.on('request',async(req,res)=>{
     setTimeout(()=>process.exit(23),1000)
     return
    }
-   if(op==='limit'&&[6,7,8,9].includes(v)&&!wifi.cfg.peers.some(p=>p.slot>v)){
+   if(op==='limit'&&!wifi.cfg.router&&[6,7,8,9].includes(v)&&!wifi.cfg.peers.some(p=>p.slot>v)){
     wifi.cfg.limit=v;wifi.persist();return done('Plafond Wi-Fi mis à jour.')
    }
    if(op==='code')return done('Code Ethernet privé · '+fs.readFileSync('/etc/synko-code','utf8').trim())
@@ -153,10 +182,25 @@ const server=secure.on('request',async(req,res)=>{
  const cmd=JSON.parse(b)
  if(pi&&changing)return send(409,'Configuration en cours.')
  if(pi&&target&&!(cmd.op==='screen'&&cmd.v===false))return send(409,'Ce Pi est un lecteur. Reviens au mode principal pour le piloter.')
- if(cmd.op==='screen'&&pi&&typeof cmd.v==='boolean'){
+ if(show&&cmd.op==='orangerie'){
+  try{
+   if(box.follower.connected())return send(409,'Pi piloté par une autre régie.')
+   if(cmd.v==='prepare')await show.prepare(cmd.rows)
+   else if(cmd.v==='arm')show.arm()
+   else if(cmd.v==='fire'){if(!show.fire())return send(409,'Appui ignoré · séquence déjà lancée.')}
+   else if(cmd.v==='release')show.release()
+   else if(cmd.v==='stop')show.stop('Arrêt demandé')
+   else if(cmd.v==='fault'&&demo){
+    if(sim.offline.has(5))sim.offline.delete(5);else sim.offline.add(5)
+   }else return send(400)
+  }catch(e){return send(409,e.code?'Contrôle du fichier impossible.':e.message)}
+ }else if(show&&(show.info().prepared||show.info().preparing)&&!(cmd.op==='screen'&&cmd.v===false)){
+  return send(409,'Libère la conduite Orangerie avant de modifier les sorties.')
+ }else if(cmd.op==='screen'&&pi&&typeof cmd.v==='boolean'){
   if(!box.arm(cmd.v))return send(409,'Attends que chaque Raspberry soit prêt.')
  }else if(pi&&box.follower.connected())return send(409,'Piloté par une autre régie')
  else if(pi&&cmd.op==='pair'){
+  if(wifi.cfg.router)return send(409,'Utilise une invitation du routeur.')
   try{const peer=await box.add(cmd.v);wifi.cfg.peers.push(peer);wifi.persist()}catch(e){return send(409,e.message)}
   out.push(item(out.length),item(out.length+1))
  }else if(pi&&cmd.op==='unpair'){
@@ -170,15 +214,21 @@ const server=secure.on('request',async(req,res)=>{
  }else return send(400)
  rev++
  }else if(!['GET','HEAD'].includes(req.method))return send(405)
+ if(demo&&p==='events'&&req.method==='GET'){
+  res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'})
+  res.write(': ready\n\n')
+  observers.add(res);res.on('close',()=>observers.delete(res));return
+ }
  if(['state','action','upload'].includes(p)){
- res.setHeader('Content-Type','application/json');return send(200,JSON.stringify({out,media,pi,fleet:pi?{...box.info(),wifi:wifi.info()}:undefined,display:hdmi.status(),mix:regie.mix,network:regie.network(),now:now(),rev,uploaded}))
+ res.setHeader('Content-Type','application/json');return send(200,JSON.stringify({out:show?resolve(out,now()):out,media,pi,demo,show:show?.info(),fault:sim?.offline.has(5),fleet:box?{...box.info(),wifi:wifi?.info()}:undefined,display:hdmi.status(),mix:regie.mix,network:regie.network(),now:now(),rev,uploaded}))
  }
  if(pi&&p==='wifi-qr'){
+  if(wifi.cfg.router&&ip===wifi.cfg.router.main)return send(403)
   const {ssid,key}=wifi.cfg.ap
   res.setHeader('Content-Type','image/png')
   return send(200,await qr.toBuffer('WIFI:T:WPA;S:'+ssid+';P:'+key+';;',{width:360}))
  }
- if(p==='qr'){res.setHeader('Content-Type','image/png');return send(200,await qr.toBuffer(url,{width:300}))}
+ if(p==='qr'){res.setHeader('Content-Type','image/png');return send(200,await qr.toBuffer(pi?'https://'+ip+':'+port+'/':url,{width:300}))}
  const pic=/^(photo|thumb)\/([a-f0-9-]+)$/.exec(p)
  if(pic){
   const m=media.find(a=>a.id===pic[2])
@@ -206,9 +256,21 @@ const server=secure.on('request',async(req,res)=>{
  const stream=fs.createReadStream(file,{start,end});res.on('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res)
  }catch(e){if(!res.headersSent)send(400);else res.destroy()}
 })
-if(pi)setInterval(()=>box.render(),12)
+if(box)setInterval(()=>{show?.tick();box.render()},4)
+if(show&&process.env.SYNKO_INPUT==='local'){
+ const input=require('node:net').createServer(socket=>{
+  socket.on('error',()=>{});socket.setTimeout(1000,()=>socket.destroy())
+  socket.once('data',buf=>{
+   try{socket.end(buf.toString().trim()==='GO'&&show.fire()?'OK':'IGNORÉ')}catch{socket.end('BLOQUÉ')}
+  })
+ })
+ const file=pi?'/run/synko/go.sock':'go.sock'
+ if(fs.existsSync(file)&&fs.lstatSync(file).isSocket())fs.unlinkSync(file)
+ input.listen(file,()=>fs.chmodSync(file,0o600))
+}
 if(pi)http.createServer((req,res)=>{
- res.writeHead(302,{Location:url,'Cache-Control':'no-store'});res.end()
+ if(!allowed(req.socket.localAddress,req.socket.remoteAddress,ip))return res.writeHead(403).end()
+ res.writeHead(302,{Location:'https://'+ip+':'+port+'/','Cache-Control':'no-store'});res.end()
 }).listen(8760,'0.0.0.0')
 init().then(()=>server.listen(port,pi?'0.0.0.0':ip,()=>{if(process.platform==='darwin'&&port===8765)fs.writeFileSync(require('./session.cjs'),JSON.stringify({url,key}),{mode:0o600})
  if(!pi)console.log(url);if(process.argv.includes('--ouvrir'))cp.spawn('open',[url])})).catch(e=>{console.error(e);process.exit(1)})

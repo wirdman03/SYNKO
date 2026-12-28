@@ -11,3 +11,6 @@ dist/
 app/web/app.js
 app/web/decode.js
 qr.cjs
+
+data-simulation/
+output/

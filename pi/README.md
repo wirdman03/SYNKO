@@ -14,9 +14,9 @@ dd if=raspberry-os.img bs=1M skip=520 of=piroot.ext4
 debugfs -R 'dump /var/lib/dpkg/status /tmp/pi-status' piroot.ext4
 mkdir -p debs/partial
 apt-get update
-apt-get -o Dir::State::status=/tmp/pi-status -o Dir::Cache::archives="$PWD/debs" --download-only -y --no-install-recommends install nodejs ffmpeg mpv xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils xauth
+apt-get -o Dir::State::status=/tmp/pi-status -o Dir::Cache::archives="$PWD/debs" --download-only -y --no-install-recommends install python3 libxcomposite1 nodejs ffmpeg mpv xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils xauth
 (cd debs && tar cf ../packages.tar *.deb)
-tar --exclude='._*' -cf synko.tar app/*.cjs app/web public qr.cjs
+tar --exclude='._*' -cf synko.tar app/*.cjs app/plans.py app/web public qr.cjs
 bash pi/inject.sh
 (dd if=raspberry-os.img bs=1M count=520 && cat piroot.ext4) | xz -T4 -2 > SYNKO.img.xz
 xz -t SYNKO.img.xz

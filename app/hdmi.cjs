@@ -1,9 +1,11 @@
 // Banc local, volontairement désarmé au démarrage.
 const fs=require('node:fs'), cp=require('node:child_process'), readline=require('node:readline')
 const flag='/run/synko/hdmi'
+let dual=null
 let nextTry=0,listing='',armed=false, state='désarmé', screens=[], players=[], attempts=0
 function arm(value){
  if(process.env.SYNKO_PI!=='1')return
+ dual?.close();dual=null
  for(const p of players)if(p)p.child.kill()
  players=[]; screens=[]; attempts=0;nextTry=0;listing=''
  if(value)fs.writeFileSync(flag,'1')
@@ -29,13 +31,13 @@ function correction(pos,target,d){
  const drift=((target-pos+d*1.5)%d+d)%d-d/2
  return {drift,seek:Math.abs(drift)>.15,rate:Math.abs(drift)<.018?1:1+Math.max(-.025,Math.min(.025,drift*.4))}
 }
-function launch(m,geometry,device){
+function launch(m,geometry,device,wid,once=false){
  const file=m.file||(m.photo?'photos/'+m.id:m.hash?'medias/'+m.id:'public/'+m.id+'.mp4')
  const child=cp.spawn('mpv',['--no-config','--no-terminal','--no-border','--no-osc','--mute=yes','--volume=0',
  ...(device?['--audio-device=alsa/hdmi:CARD='+device+',DEV=0','--audio-channels=stereo']:['--no-audio']),
  '--no-input-default-bindings','--no-ytdl','--no-autoload-files','--no-access-references',
- '--demuxer-lavf-o=protocol_whitelist=file','--pause=yes','--loop-file=inf','--image-display-duration=inf',
- '--input-ipc-client=fd://3','--geometry='+geometry,'--',file],{stdio:['ignore','ignore','ignore','pipe']})
+ '--demuxer-lavf-o=protocol_whitelist=file','--pause=yes',once?'--loop-file=no':'--loop-file=inf','--image-display-duration=inf',
+ '--input-ipc-client=fd://3',...(wid?['--wid='+wid,'--vo=gpu','--gpu-context=x11egl','--keep-open=yes']:['--geometry='+geometry]),'--',file],{stdio:['ignore','ignore','ignore','pipe']})
  const p={child,id:m.id,device,ready:false,failed:false,checked:0,hold:0}
  const fail=()=>{p.failed=true}
  child.on('error',fail);child.on('exit',fail)
@@ -44,6 +46,7 @@ function launch(m,geometry,device){
  readline.createInterface({input:socket}).on('line',line=>{
   try{
    const event=JSON.parse(line)
+   if(event.event==='playback-restart')p.primed=true
    if(event.event==='file-loaded')p.ready=true
    if(event.request_id===10&&Number.isFinite(event.data))p.position=event.data
    if(event.request_id===11)p.audio=event.data==='alsa'
@@ -62,8 +65,16 @@ function refresh(out,media,mix,time){
   try{screens=layout()}catch{return}
  }
  if(!listing)try{listing=fs.readFileSync('/proc/asound/cards','utf8')||'absent'}catch{listing='absent'}
+ if(out[0]?.show){
+  const layout=screens.filter(({i})=>out[i]?.show)
+  if(layout.length!==out.filter(x=>x.show).length){state='HDMI absent';attempts=41;return}
+  dual??=require('./bascule.cjs').stage({layout,launch,route:n=>card(n,listing),correction})
+  dual.refresh(out,media,mix,time)
+  state=dual.failed()?'Échec du double lecteur':dual.loaded()?'Plans chargés':'Préparation des plans'
+  return
+ }
  screens.forEach(({geometry,i})=>{
-  if(!out[i])return
+  if(!out[i]||out[i].disabled)return
   const x=out[i], t=x.t+(x.start?Math.max(0,time-x.start)/1000:0)
   const id=x.slides?x.slides[Math.floor(t/x.seconds)%x.slides.length]:x.id
   const m=media.find(a=>a.id===id)
@@ -114,4 +125,6 @@ function refresh(out,media,mix,time){
  })
  state=players.map((p,i)=>'HDMI '+(i+1)+' · '+(p.failed?'échec du lecteur':p.ready?p.sound+(p.playing&&p.drift!=null?' · écart estimé '+p.drift+' ms':''):'chargement')).filter(Boolean).join(' / ')
 }
-module.exports={arm,refresh,card,correction,status:()=>state}
+function loaded(out){if(dual)return dual.loaded();return armed&&out.slice(0,2).every((x,i)=>x.disabled||players[i]?.ready&&!players[i].failed&&players[i].id===x.id)}
+function failed(){return dual?.failed()||attempts>40||players.some(p=>p?.failed)}
+module.exports={loaded,failed,arm,refresh,card,correction,status:()=>state}

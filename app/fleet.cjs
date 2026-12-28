@@ -10,14 +10,14 @@ function parse(code){
  if(!match||+match[1]<1||+match[1]>254||+match[2]>255)throw Error('Code incorrect')
  return {host:'169.254.'+(+match[1])+'.'+(+match[2]),secret:match[3]}
 }
-function client({host,secret,port=8761}){
+function client({host,secret,localAddress,port=8761}){
  const agent=new https.Agent({...tls,keepAlive:true,maxSockets:2,maxCachedSessions:0,
   // PSK authentifie les deux pairs, aucun certificat X.509.
   rejectUnauthorized:false,pskCallback:()=>({identity:'synko2',psk:Buffer.from(secret)})})
  function send(body,file,hash){
   return new Promise((ok,no)=>{
    const data=file?null:JSON.stringify(body)
-   const req=https.request({host,port,agent,path:file?'/file/'+hash:'/sync',method:'POST',
+   const req=https.request({host,localAddress,port,agent,path:file?'/file/'+hash:'/sync',method:'POST',
     headers:{'Content-Length':file?fs.statSync(file).size:Buffer.byteLength(data)}},res=>{
      let s=''
      res.on('error',no).on('data',b=>{s+=b;if(s.length>8192)res.destroy(Error())})
@@ -35,24 +35,27 @@ function client({host,secret,port=8761}){
  }
  return {send,close:()=>agent.destroy()}
 }
+const {paired}=require('./router.cjs')
+const {resolve,verifier}=require('./orangerie.cjs')
 const validHash=h=>/^[0-9a-f]{64}$/.test(h)
-function receiver({rotate,host,port=8761,secret,dir,screen,ports,blocked,local=false,clock=now}){
+function receiver({main,rotate,host,port=8761,secret,dir,screen,ports,blocked,local=false,clock=now}){
  fs.mkdirSync(dir,{recursive:true})
+ const verify=verifier()
  let session='',last=0,challenge=token(),active=false,writing=false,job=null,wanted=new Set()
  function stop(){
   if(active)screen.arm(false)
   active=false;challenge=token();job=null
  }
  function expire(){
-  if(session&&clock()-last>1800){stop();session=''}
+  if(session&&clock()-last>(job?.out[0]?.show?650:1800)){stop();session=''}
  }
  const timer=setInterval(expire,150)
  const server=https.createServer({...tls,pskCallback:(_,id)=>id==='synko2'?Buffer.from(secret):null},async(req,res)=>{
   const reply=(status,b)=>{res.writeHead(status);res.end(status===200?JSON.stringify(b):b)}
   try{
    const size=Number(req.headers['content-length'])
-   if(!local&&req.socket.localAddress!==host)return reply(403,'Interface incorrecte')
-   if(!Number.isSafeInteger(size)||size<=0||req.method!=='POST'||(!local&&!(host.startsWith('10.42.0.')?req.socket.remoteAddress==='10.42.0.1':req.socket.remoteAddress.startsWith('169.254.'))))return reply(403,'Refus')
+   if(!local&&!paired(req.socket.localAddress,req.socket.remoteAddress,host,main))return reply(403,'Interface incorrecte')
+   if(!Number.isSafeInteger(size)||size<=0||req.method!=='POST')return reply(403,'Refus')
    if(blocked())return reply(409,'Pi déjà principal')
    if(req.url.startsWith('/file/')){
     const hash=req.url.slice(6)
@@ -81,19 +84,30 @@ function receiver({rotate,host,port=8761,secret,dir,screen,ports,blocked,local=f
    if(b.release){stop();session='';return reply(200,{ok:true})}
    session=b.session;last=clock()
    wanted=new Set()
+   let checking=false,damaged=false,unreadable=false
    const files=b.media.map(m=>{
+    if(m.showHash){
+     if(!validHash(m.showHash)||(!m.hash&&!/^[0-5]$/.test(m.id))||(m.hash&&m.hash!==m.showHash))throw Error()
+     const path=m.hash?dir+'/'+m.hash:'public/'+m.id+'.mp4'
+     const proof=verify(path,m.showHash)
+     if(proof==='decode'){damaged=true;unreadable=true}
+     if(proof==='checking')checking=true
+     if(proof==='missing'&&m.hash)wanted.add(m.hash)
+     else if(proof==='missing'||proof==='bad')damaged=true
+     return {...m,file:path}
+    }
     if(!m.hash){if(!/^[0-5]$/.test(m.id))throw Error();return {id:m.id,d:10}}
     if(!validHash(m.hash))throw Error()
     const file=dir+'/'+m.hash
     if(!fs.existsSync(file))wanted.add(m.hash)
     return {...m,file}
    })
-   if(!b.arm||wanted.size){if(active)stop()}
+   if(!b.arm||wanted.size||checking||damaged){if(active)stop()}
    else if(b.arm===challenge&&Number.isFinite(b.delta)){
     if(!active){screen.arm(true);active=true}
     job={out:b.out,files,mix:b.mix,delta:b.delta}
    }
-   reply(200,{time:clock(),challenge,active,missing:[...wanted][0],state:screen.status(),ports})
+   reply(200,{orangerie:2,time:clock(),challenge,checking,damaged,unreadable,loaded:active&&!!screen.loaded?.(resolve(b.out,clock()+b.delta)),failed:active&&!!screen.failed?.(),ack:active?job?.out[0]?.show?.run:null,active,missing:[...wanted][0],state:screen.status(),ports})
   }catch{if(!res.headersSent)reply(400,'Contrôle du fichier ou de la commande échoué')}
  })
  server.on('close',()=>{clearInterval(timer);stop()})
@@ -101,7 +115,7 @@ function receiver({rotate,host,port=8761,secret,dir,screen,ports,blocked,local=f
  server.listen(port,local?host:'0.0.0.0')
  return {server,stop,connected:()=>!!session,render(){
   expire()
-  if(job)screen.refresh(job.out,job.files,job.mix,clock()+job.delta)
+  if(job){const at=clock()+job.delta;screen.refresh(resolve(job.out,at),job.files,job.mix,at)}
  }}
 }
 function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=false,clock=now}){
@@ -153,8 +167,8 @@ function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=fal
   p.busy=true
   try{
    const version=p.version,data=read(),out=data.out.slice(index*2,index*2+2)
-   const ids=new Set(out.flatMap(x=>x.slides||[x.id]))
-   const media=data.media.filter(m=>ids.has(m.id)).map(({id,hash,d,photo,audioCodec})=>({id,hash,d,photo,audioCodec}))
+   const ids=new Set(out.flatMap(x=>x.disabled?[]:x.show?[x.id,x.show.clip]:x.slides||[x.id]))
+   const media=data.media.filter(m=>ids.has(m.id)).map(({id,hash,d,photo,audioCodec,showHash})=>({id,hash,d,photo,audioCodec,showHash:out[0]?.show?showHash:undefined}))
    const start=clock()
    const r=await p.send({session,out,media,mix:data.mix,delta:p.delta,arm:p.arm})
    const end=clock(),rtt=end-start
@@ -164,8 +178,10 @@ function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=fal
    const best=p.samples.reduce((a,b)=>a.rtt<b.rtt?a:b)
    p.delta=best.offset;p.rtt=Math.round(best.rtt);p.last=end
    p.challenge=r.challenge;p.ports=r.ports
-   p.ready=!r.missing&&p.samples.length>=3&&best.rtt<100
-   p.state=r.missing?p.error||'Copie en cours':!p.ready?'Mesure réseau':r.active?r.state:'Prêt'
+   p.loaded=r.loaded;p.failed=r.failed;p.ack=r.ack
+   const obsolete=out[0]?.show&&r.orangerie!==2
+   p.ready=!obsolete&&!r.damaged&&!r.checking&&!r.missing&&p.samples.length>=3&&best.rtt<100
+   p.state=obsolete?'Version incompatible':r.unreadable?'Vidéo illisible':r.damaged?'Copie altérée':r.checking?'Vérification SHA-256':r.missing?p.error||'Copie en cours':!p.ready?'Mesure réseau':r.active?r.state:'Prêt'
    if(armed&&p.arm&&(!p.ready||p.arm!==r.challenge))disarm('Pi indisponible · réactive les sorties après vérification')
    if(r.missing&&!p.copy&&end>(p.retry||0)){
     const m=media.find(m=>m.hash===r.missing)
@@ -178,7 +194,10 @@ function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=fal
   }catch{
    p.state='Hors ligne';p.ready=false;p.samples=[]
    if(armed&&!p.closed)disarm('Liaison perdue · sorties arrêtées')
-  }finally{p.busy=false}
+  }finally{
+   p.busy=false
+   if(p.urgent){p.urgent=false;const i=peers.indexOf(p);if(i>=0)poll(p,i+1)}
+  }
  }
  const timer=setInterval(()=>{
   peers.forEach((p,i)=>{
@@ -186,9 +205,12 @@ function fleet({rotate,source='.',self,screen,ports,read,dir,port=8761,local=fal
    poll(p,i+1)
   })
  },120)
- return {add,attach,propagate,remove,arm,peers,follower,render(){
+ function dispatch(){
+  peers.forEach((p,i)=>{if(p.busy)p.urgent=true;else poll(p,i+1)})
+ }
+ return {dispatch,add,attach,propagate,remove,arm,peers,follower,render(){
   if(follower.connected())follower.render()
-  else if(armed){const d=read();screen.refresh(d.out,d.media,d.mix,clock())}
+  else if(armed){const d=read();const at=clock();screen.refresh(resolve(d.out.slice(0,2),at),d.media,d.mix,at)}
  },info:()=>({armed,warning,following:follower.connected(),ports,peers:peers.map(({ports,state,rtt,ready,slot})=>({ports,state,rtt,ready,slot}))}),
  close(){clearInterval(timer);disarm();peers.forEach(p=>p.close());follower.server.close()}}
 }

@@ -1,5 +1,5 @@
 """Gestion limitée à wlan0 sur une carte SYNKO dédiée."""
-import grp, hashlib, json, os, re, secrets, stat, subprocess, sys, time, uuid
+import ipaddress, grp, hashlib, json, os, re, secrets, stat, subprocess, sys, time, uuid
 from pathlib import Path
 
 FACTORY=Path('/etc/synko-factory.json')
@@ -39,15 +39,32 @@ def valid(net):
             and isinstance(net.get('key'),str)
             and re.fullmatch(r'[A-Za-z0-9!@%+._=-]{12,63}',net['key']))
 
+def router(net):
+    if not isinstance(net,dict) or not isinstance(net.get('main'),str):return False
+    try:ip=ipaddress.IPv4Address(net['main'])
+    except ValueError:return False
+    if not any(ip in ipaddress.ip_network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):return False
+    if net['main'].startswith('10.42.0.') or not 1<=int(ip)%256<=249:return False
+    for name in ['key','ssid']:
+        x=net.get(name)
+        if not isinstance(x,str) or x.strip()!=x or re.search(r'[\\;\x00-\x1f\x7f]',x):return False
+    return 0<len(net['ssid'].encode())<=32 and bool(re.fullmatch('[ -~]{8,63}',net['key']))
+
+def address(net,slot):
+    return str(ipaddress.IPv4Address(net['main'])+slot) if router(net) else '10.42.0.'+str(200+slot if slot else 1)
+
 def choose(base,config):
     if config.get('epoch')!=base['epoch']:config={}
     ap=config.get('ap')
     if not valid(ap):ap=dict(ssid=base['ssid'],key=base['key'])
     target=config.get('target')
+    if router(config.get('router')):return ap,dict(config['router'],slot=0)
+    if router(target) and type(target.get('slot'))==int and 1<=target['slot']<=5:return ap,target
     if not valid(target) or type(target.get('slot'))!=int or not 1<=target['slot']<=9:target=None
     return ap,target
 
 def profile(net,slot=0):
+    client=slot or router(net)
     return f"""[connection]
 id=SYNKO
 uuid=af100ebb-a956-4b71-80d6-91c86a9a59a0
@@ -55,15 +72,16 @@ type=wifi
 interface-name=wlan0
 autoconnect=false
 [wifi]
-mode={'infrastructure' if slot else 'ap'}
-{'band=bg'+chr(10)+'channel=6' if not slot else 'powersave=2'}
+mode={'infrastructure' if client else 'ap'}
+{'band=bg'+chr(10)+'channel=6' if not client else 'powersave=2'}
 ssid={net['ssid']}
 [wifi-security]
 key-mgmt=wpa-psk
 proto=rsn;
 psk={net['key']}
 [ipv4]
-address1=10.42.0.{200+slot if slot else 1}/24
+address1={address(net,slot)}/24
+dad-timeout=1500
 method=manual
 never-default=true
 [ipv6]
@@ -81,10 +99,19 @@ def apply(net,slot=0):
     write(PROFILE,profile(net,slot))
     if not run('nmcli','connection','load',str(PROFILE)):return False
     if not run('nmcli','--wait','30','connection','up','SYNKO','ifname','wlan0'):return False
-    return bool(slot) or run('systemctl','start','synko-dhcp.service')
+    return bool(slot) or router(net) or run('systemctl','start','synko-dhcp.service')
 
 def console(text):
     with open('/dev/tty1','w') as tty:tty.write('\033[3J\033[2J\033[H\n   SYNKO 2.3\n\n'+text+'\n')
+
+def certificate(ip):
+    path=Path('/etc/synko.crt')
+    if ip!='10.42.0.1':
+        path=Path('/etc/synko-'+ip+'.crt')
+        if not path.exists():
+            subprocess.run(['openssl','req','-x509','-key','/etc/synko.key','-out',str(path),'-days','3650','-subj','/CN=SYNKO','-addext','subjectAltName=IP:'+ip],check=True)
+            os.chmod(path,0o644)
+    return hashlib.sha256(subprocess.check_output(['openssl','x509','-in',str(path),'-outform','DER'])).hexdigest().upper()
 
 def main():
     base=json.loads(FACTORY.read_text())
@@ -97,9 +124,16 @@ def main():
             if previous is not None:time.sleep(3)
             previous=(ap,target)
             retry=0
+            ip='10.42.0.1'
             if target and apply(target,target['slot']):
-                role='reader'
-                console('   Lecteur relie au Wi-Fi '+target['ssid']+'  /  en attente de la regie')
+                ip=address(target,target['slot'])
+                if target['slot']:
+                    role='reader'
+                    console('   Lecteur '+ip+' / en attente de la regie')
+                else:
+                    role='router'
+                    fp=certificate(ip)
+                    console('   Regie routeur  https://'+ip+':8762/\n   SHA-256  '+fp[:32]+'\n            '+fp[32:])
             else:
                 role='fallback' if target else 'host'
                 if not apply(ap):
@@ -118,10 +152,10 @@ def main():
                         '   Wi-Fi     '+ap['ssid']+'\n   Cle       '+displayed+'\n   Admin     '+admin+
                         '\n\n   https://10.42.0.1:8762/\n   SHA-256  '+fp[:32]+'\n            '+fp[32:]+
                         '\n\n   Ethernet  '+cable)
-            write(STATE,json.dumps(dict(role=role,ssid=(target if role=='reader' else ap)['ssid'])),True)
+            write(STATE,json.dumps(dict(role=role,ip=ip,ssid=(target if role in ('router','reader') else ap)['ssid'])),True)
             failures=0
         time.sleep(3)
-        if role!='reader' and not secured and load_user('admin.json').get('epoch')==base['epoch']:
+        if role in ('fallback','host') and not secured and load_user('admin.json').get('epoch')==base['epoch']:
             secured=True
             console('   Wi-Fi     '+ap['ssid']+'\n   https://10.42.0.1:8762/\n   SHA-256  '+fp[:32]+'\n            '+fp[32:])
         # Le pilote peut avoir perdu son association sans que le profil ait changé.

@@ -65,6 +65,7 @@ function access(base,file='admin.json'){
 }
 const validAP=a=>a&&typeof a.ssid==='string'&&/^[A-Za-z0-9_.-]{1,32}$/.test(a.ssid)&&typeof a.key==='string'&&/^[A-Za-z0-9!@%+._=-]{12,63}$/.test(a.key)
 const endpoint=slot=>'10.42.0.'+(200+slot)
+const router=require('./router.cjs')
 function radio(base,file='radio.json'){
  const saved=read(file)
  const cfg=saved.epoch===base.epoch?saved:{epoch:base.epoch,ap:{ssid:base.ssid,key:base.key},target:null,limit:6,peers:[]}
@@ -73,34 +74,46 @@ function radio(base,file='radio.json'){
   if(!validAP(ap))throw Error('Nom ou clé invalide')
   cfg.ap={ssid:ap.ssid,key:ap.key};persist()
  }
+ function configure(value){
+  if(cfg.target||cfg.peers.length)throw Error('Retire les lecteurs avant de changer de mode.')
+  const next=value?router.validate(value):null
+  if(next?.ssid===cfg.ap.ssid)throw Error('Choisis un réseau distinct de la borne de secours.')
+  cfg.router=next;persist()
+ }
  function invite(){
   if(cfg.target||cfg.peers.length>=14)throw Error('Limite de la régie atteinte')
   let slot=1
   while(cfg.peers.some(p=>p.slot===slot))slot++
-  if(slot>cfg.limit)throw Error('Limite Wi-Fi atteinte. Utilise Ethernet ou ajuste le plafond après essai.')
-  const peer={host:endpoint(slot),secret:crypto.randomBytes(16).toString('base64url'),slot,ports:2}
+  if(slot>(cfg.router?5:cfg.limit))throw Error('Limite Wi-Fi atteinte. Utilise Ethernet ou ajuste le plafond après essai.')
+  const peer={host:cfg.router?router.address(cfg.router.main,slot):endpoint(slot),secret:crypto.randomBytes(16).toString('base64url'),slot,ports:2}
   cfg.peers.push(peer);persist()
   return peer
  }
  function invitation(peer){
   if(!peer?.slot)throw Error('Lecteur Wi-Fi introuvable')
-  return 'SYNKO23-'+Buffer.from(JSON.stringify({...cfg.ap,slot:peer.slot,secret:peer.secret})).toString('base64url')
+  return 'SYNKO23-'+Buffer.from(JSON.stringify({...(cfg.router||cfg.ap),slot:peer.slot,secret:peer.secret})).toString('base64url')
  }
  function join(text){
   if(cfg.peers.length)throw Error('Retire les lecteurs avant de rejoindre une autre régie.')
   let t
   try{t=JSON.parse(Buffer.from(String(text).trim().split('SYNKO23-')[1],'base64url'))}catch{}
+  if(t?.main){
+   const r=router.validate(t)
+   if(!Number.isInteger(t.slot)||t.slot<1||t.slot>5||typeof t.secret!=='string'||!/^[-\w]{22}$/.test(t.secret)||r.ssid===cfg.ap.ssid)throw Error('Invitation routeur invalide.')
+   cfg.router=null;cfg.target={...r,slot:t.slot,secret:t.secret};persist();return
+  }
   if(!validAP(t)||!Number.isInteger(t.slot)||t.slot<1||t.slot>9||!/^[-\w]{22}$/.test(t.secret)||t.ssid===cfg.ap.ssid)throw Error('Invitation invalide ou réseau identique au tien.')
-  cfg.target={ssid:t.ssid,key:t.key,slot:t.slot,secret:t.secret};persist()
+  cfg.router=null;cfg.target={ssid:t.ssid,key:t.key,slot:t.slot,secret:t.secret};persist()
  }
  function rotate(ap){
-  if(!cfg.target||!validAP(ap))throw Error('Changement refusé')
+  if(!cfg.target||cfg.target.main||!validAP(ap))throw Error('Changement refusé')
   Object.assign(cfg.target,{ssid:ap.ssid,key:ap.key});persist()
  }
  function info(){
   const state=read('/run/synko-radio.json')
-  return {ssid:cfg.ap.ssid,role:state.role||'setup',target:cfg.target?.ssid,limit:cfg.limit}
+  return {ssid:cfg.ap.ssid,role:state.role||'setup',target:cfg.target?.ssid,limit:cfg.router?5:cfg.limit,
+    router:cfg.router?{ssid:cfg.router.ssid,main:cfg.router.main}:null}
  }
- return {cfg,change,invite,invitation,join,rotate,persist,info}
+ return {cfg,configure,change,invite,invitation,join,rotate,persist,info}
 }
 module.exports={read,save,access,radio,validAP,endpoint}

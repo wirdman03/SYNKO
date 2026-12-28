@@ -32,7 +32,7 @@ function paint(o,buf){
  }
  o.ctx.putImageData(o.img,0,0)
 }
-export function register(i,m,canvas,diag,bar,clock,now,fmt){
+function decoder(m,canvas,diag,bar,clock,now,fmt){
  const ctx=canvas.getContext('2d',{alpha:false})
  const o={m,canvas,diag,bar,clock,now,fmt,ctx,img:ctx.createImageData(width,height),blocks:new Map(),lost:0}
  if(m.frames){
@@ -40,18 +40,40 @@ export function register(i,m,canvas,diag,bar,clock,now,fmt){
   o.worker.onmessage=({data:{key,frames}})=>{if(o.blocks.has(key))o.blocks.set(key,frames)}
   o.worker.onerror=()=>{o.failed=true}
  }
- outputs.set(i,o)
- return ()=>{o.closed=true;o.worker?.terminate();outputs.delete(i)}
+ return o
+}
+export function register(i,m,canvas,diag,bar,clock,now,fmt,clip,offset){
+ const create=v=>decoder(v,canvas,diag,bar,clock,now,fmt)
+ const pair={a:create(m),b:clip&&create(clip),offset}
+ outputs.set(i,pair)
+ return ()=>{
+  for(const o of [pair.a,pair.b])if(o){o.closed=true;o.worker?.terminate()}
+  delete canvas.dataset.primed
+  outputs.delete(i)
+ }
 }
 export function update(i,x){
- const o=outputs.get(i)
- if(!o)return
- if(o.x?.g!==x.g||o.x.start!==x.start||o.x.t!==x.t){
+ const pair=outputs.get(i)
+ if(pair)pair.x=x
+}
+function select(pair,time){
+ const {a,b,x,offset}=pair,s=x.show,t=time+offset()
+ const active=b&&s.at&&!s.pending&&t>=s.at&&t<s.end
+ const o=active?b:a
+ if(b){
+  const standby=active?a:b
+  load(standby,0)
+  if(standby.m.frames>fps)load(standby,1)
+  a.canvas.dataset.primed=a.blocks.get(0)?.[0]&&b.blocks.get(0)?.[0]&&!a.failed&&!b.failed?'yes':'no'
+ }
+ const start=active?s.at:b&&s.end&&!s.pending&&t>=s.end?s.end:x.start
+ if(pair.last!==o||o.x?.g!==x.g||o.x.start!==start||o.x.t!==x.t){
   o.prev=null;o.lost=0;o.buffer=true
   o.canvas.dataset.status='pending'
-  // L’ancienne image reste visible jusqu’à la validation du nouveau groupe.
  }
- o.x=x
+ pair.last=o
+ o.x={...x,start}
+ return o
 }
 function message(o,s,status){
  if(o.diag.textContent!==s)o.diag.textContent=s
@@ -60,8 +82,9 @@ function message(o,s,status){
 function tick(){
  requestAnimationFrame(tick)
  const sets=new Map(),time=Date.now()
- for(const [i,o] of outputs){
-  if(!o.x)continue
+ for(const [i,pair] of outputs){
+  if(!pair.x)continue
+  const o=select(pair,time)
   const id=o.x.g||i
   if(!sets.has(id))sets.set(id,[])
   sets.get(id).push(o)
@@ -76,7 +99,7 @@ function tick(){
    if(!n){ready=false;continue}
    const frame=abs%n,key=Math.floor(frame/fps),next=(key+1)%Math.ceil(n/fps)
    o.frame=frame
-   for(const k of o.blocks.keys())if(k!==key&&k!==next)o.blocks.delete(k)
+   for(const k of o.blocks.keys())if(k!==key&&k!==next&&(!o.x.show||k>1))o.blocks.delete(k)
    load(o,key)
    if(o.x.start||frame%fps>=18)load(o,next)
    o.buf=o.blocks.get(key)?.[frame%fps]

@@ -1,3 +1,4 @@
+import {Orangerie} from './orangerie.jsx'
 import Fleet from './radio.jsx'
 import {SynkoLogo} from './brand.jsx'
 import {Frame,Tune,Mix,Network} from './outils.jsx'
@@ -38,8 +39,8 @@ function Card({tune,i,x,m,media,act,selected,pick,change,importFile,diagnostic,u
  const photoMode=m.photo,slides=x.slides, duration=slides?slides.length*x.seconds:m.d,fixed=photoMode&&!slides
  React.useLayoutEffect(()=>{
   fail(false)
-  if(!photoMode)return register(i,m,v.current,diag.current,bar.current,clock.current,position,fmt)
- },[i,m.id,m.preview])
+  if(!photoMode)return register(i,x.show?media.find(y=>y.id===x.show.idle):m,v.current,diag.current,bar.current,clock.current,position,fmt,x.show&&media.find(y=>y.id===x.show.clip),()=>offset)
+ },[i,x.show?.idle??m.id,x.show?.clip,m.preview])
  React.useLayoutEffect(()=>{
   if(!photoMode){update(i,x);return}
   const img=photo.current
@@ -120,24 +121,31 @@ function App(){
  },[enabled,online,data,listen])
  function accept(s,time){
  if(s.now<latest)return
+ if(s.show?.prepared){select(old=>old.length?[]:old)}
  if(s.fleet?.wifi?.target&&s.fleet.wifi.role==="fallback"&&!latest)show("wifi")
  const rtt=Date.now()-time,delta=s.now-time-rtt/2
  if(!latest||rtt<300)offset=!latest||Math.abs(delta-offset)>400?delta:offset*.85+delta*.15
  if(data&&data.out.length>s.out.length){select([]);show('');to([])}
  latest=s.now;live(true);s.network.name='SYNKO-0'+(s.network.host+1)
- set(old=>old?.rev===s.rev&&old.display===s.display&&JSON.stringify(old.fleet)===JSON.stringify(s.fleet)?old:s)
+ set(old=>old?.rev===s.rev&&JSON.stringify(old.show)===JSON.stringify(s.show)&&old.out[0]?.id===s.out[0]?.id&&old.out[0]?.start===s.out[0]?.start&&old.display===s.display&&JSON.stringify(old.fleet)===JSON.stringify(s.fleet)?old:s)
  }
  async function request(path,arg){
  const time=Date.now()
  try{
- const res=await fetch(path,{...arg,signal:AbortSignal.timeout(4500)})
+ const res=await fetch(path,{...arg,signal:AbortSignal.timeout(arg?300000:4500)})
  if(res.status===401){location.assign('/');return false}
  if(res.status===409){notify(await res.text());return false}
  if(!res.ok)throw Error()
  accept(await res.json(),time);return true
  }catch{live(false);if(arg)notify('Commande non confirmée. Vérifie la connexion.')}
  }
- effect(()=>{request('state');const t=setInterval(()=>request('state'),850);return()=>clearInterval(t)},[])
+ effect(()=>{
+ if(!data?.demo||!data.show?.prepared)return
+ const events=new EventSource('events')
+ events.onmessage=()=>request('state')
+ return ()=>events.close()
+ },[data?.demo,data?.show?.prepared])
+ effect(()=>{request('state');const t=setInterval(()=>request('state'),400);return()=>clearInterval(t)},[])
  function act(op,ids,v,extra={}){return request('action',{method:'POST',headers:{'X-Synko':'1'},body:JSON.stringify({op,ids,v,...extra})})}
  function browse(i=null){aim(i);show('library')}
  function openFile(index=null){
@@ -194,8 +202,8 @@ function App(){
  if(!data)return <main>{online?'Connexion…':'Connexion à la régie…'}</main>
  const {out,media}=data,get=id=>media.find(m=>m.id===id)
  const pages=['Écrans','Médiathèque','Réglages'],icons=[Monitor,Images,Settings]
- const devices=data.pi?[{ports:data.fleet.ports,state:data.display},...data.fleet.peers]:Array(3).fill({ports:2})
- const slots=i=>devices[i/2].ports===1?[i]:[i,i+1]
+ const devices=data.fleet?[{ports:data.fleet.ports,state:data.display},...data.fleet.peers]:Array(3).fill({ports:2})
+ const slots=i=>((data.demo||data.show?.prepared)&&i===10)||devices[i/2].ports===1?[i]:[i,i+1]
  const starts=devices.map((_,k)=>k*2),all=starts.flatMap(slots)
  const selected=sel.length>0,ids=selected?sel:all
  function navigate(i){tell('');tab(i);select([]);window.scrollTo(0,0)}
@@ -206,30 +214,31 @@ function App(){
  return <div onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();upload(e.dataTransfer.files,panel==='library'?target:null)}}>
  <input type="file" hidden ref={file} accept="video/*,.mp4,.mov,.avi,.mkv,.webm,.m4v,.ts,.mts,.m2ts,.mpg,.mpeg,.h264,.hevc,.wmv,.flv,image/jpeg,image/png,image/webp" onChange={e=>{upload(e.target.files,where.current);e.target.value=''}}/>
  <header><div className="wrap">
- <strong><SynkoLogo/> <small>V2.3</small></strong>
+ <strong><SynkoLogo/> <small>V2.3 · BM27</small></strong>
  <nav>{pages.map((p,i)=>{const Icon=icons[i];return <button className={page===i?'active':''} aria-current={page===i?'page':undefined} key={p} onClick={()=>navigate(i)}><Icon/>{p}</button>})}</nav>
- <button className="phone" onClick={()=>show('qr')}><Smartphone/>Téléphone</button>
+ {!data.demo&&<button className="phone" onClick={()=>show('qr')}><Smartphone/>Téléphone</button>}
  </div></header>
  <main className="wrap">
  {!online&&<div role="alert">Connexion perdue · tentative de reconnexion…</div>}
  <div className="heading"><h1>{pages[page]}</h1>{page!==2&&<button className="primary" disabled={!!busy} onClick={()=>openFile()}><Plus/>Importer</button>}</div>
  <div hidden={page!==0}>
- <div className="statusLine"><div className="sub"><i className={online?'dot':'off'}/> {data.pi?devices.length+' Raspberry · '+all.length+' sorties':'Simulation · 3 Raspberry virtuels · 6 sorties'}</div>
+ <div className="statusLine"><div className="sub"><i className={online?'dot':'off'}/> {data.demo?'Simulation · 6 Raspberry · 11 sorties':data.pi?devices.length+' Raspberry · '+all.length+' sorties':'Simulation · 3 Raspberry virtuels · 6 sorties'}</div>
  <button className="compactSwitch" aria-pressed={compact} onClick={()=>grid(!compact)}><LayoutGrid/>{compact?'Détails':'Grille'}</button></div>
- {data.pi&&<div className="bench"><b>{data.fleet.following?'Piloté par une autre régie':'Sorties physiques'}</b>
+ {data.show&&<Orangerie data={data} act={act}/>}
+ {data.pi&&!data.show?.prepared&&<div className="bench"><b>{data.fleet.following?'Piloté par une autre régie':'Sorties physiques'}</b>
  <p>{data.fleet.warning||'Note les codes avant activation. Le son est coupé par défaut.'}</p>
  {data.fleet.following?<button onClick={()=>act('screen',[],false)}>Arrêt local HDMI</button>:<><button disabled={!data.fleet.armed&&data.fleet.peers.some(p=>!p.ready)} onClick={()=>act('screen',[],!data.fleet.armed)}>{data.fleet.armed?'Arrêter toutes les sorties HDMI':'Activer les sorties HDMI'}</button>
  <button onClick={()=>show('wifi')}>Gérer les Raspberry · {devices.length}/15</button></>}</div>}
  <div className="quick">
- <button onClick={()=>show('wifi')}><Wifi/>{data.pi?'Wi-Fi et accès':data.network.name}<span>{data.pi?devices.length+'/15':data.network.paired.length+'/3'}</span></button>
+ {!data.demo&&<button onClick={()=>show('wifi')}><Wifi/>{data.pi?'Wi-Fi et accès':data.network.name}<span>{data.pi?devices.length+'/15':data.network.paired.length+'/3'}</span></button>}
  <button className={enabled?'chosen':''} onClick={()=>show('mix')}>{enabled?<Volume2/>:<VolumeX/>}Son</button>
  </div>
- <div className="toolbar">
+ {!data.show?.prepared&&<><div className="toolbar">
  <button onClick={()=>act('play',all)}><Play/>Tout lire</button><button onClick={()=>act('pause',all)}><Pause/>Tout suspendre</button>
  <button className="right" onClick={()=>select(sel.length===all.length?[]:all)}><CheckSquare/>{sel.length===all.length?'Désélectionner':'Tout sélectionner'}</button>
  </div>
- <p className="help">Touche un aperçu pour changer de média, ou la roue dentée pour régler l’image et le son.</p>
- <div className={compact?"screens compact":"screens"}>{starts.map(i=><div className="device" key={i}><h2><Cpu/>Raspberry {num(i)}</h2>{data.pi&&<small>{devices[i/2].state}</small>}
+ <p className="help">Touche un aperçu pour changer de média, ou la roue dentée pour régler l’image et le son.</p></>}
+ <div inert={data.show?.prepared||undefined} className={compact?"screens compact":"screens"}>{starts.map(i=><div className="device" key={i}><h2><Cpu/>Raspberry {num(i)}{i===10&&data.show?' · Central':''}</h2>{data.pi&&<small>{devices[i/2].state}</small>}
  {slots(i).map(j=><Card tune={()=>{tune(j);show('tune')}} key={j} i={j} x={out[j]} m={get(out[j].id)} media={media} act={act} selected={sel.includes(j)} pick={()=>select(toggle(sel,j))} change={()=>browse(j)} importFile={()=>openFile(j)} diagnostic={diagnostic} upload={upload} busy={busy}/>)}</div>)}</div>
  <button onClick={()=>{grid(false);details(!diagnostic)}}><Activity/>{diagnostic?'Masquer le diagnostic':'Diagnostic'}</button>
  </div>
@@ -241,7 +250,7 @@ function App(){
  <section><h2>Réseau</h2>{(data.pi?<Fleet f={data.fleet} act={act}/>:<Network net={data.network} act={act}/>)}</section>
  <section><h2>Régie</h2>
  <button onClick={()=>show('mix')}><Volume2/>Son et préécoute<ChevronRight/></button>
- <button onClick={()=>show('qr')}><Smartphone/>Connecter un téléphone<ChevronRight/></button>
+ {!data.demo&&<button onClick={()=>show('qr')}><Smartphone/>Connecter un téléphone<ChevronRight/></button>}
  <button onClick={()=>{details(!diagnostic);grid(false);navigate(0)}}><Activity/>{diagnostic?'Masquer':'Afficher'} le diagnostic<ChevronRight/></button>
  <button onClick={()=>show('reset')}><RotateCcw/>Réinitialiser les écrans<ChevronRight/></button>
  <details><summary>Informations techniques</summary><p>Aperçus à 24 images/s. Sur Pi, la régie envoie les fichiers puis les commandes par Ethernet. Le calage logiciel ne garantit pas une synchronisation à l’image près. Le cadrage concerne les aperçus.</p></details></section>
