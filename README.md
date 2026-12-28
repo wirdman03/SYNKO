@@ -2,6 +2,8 @@
 
 # SYNKO · 2.3 bêta 3 · révision 1
 
+> **[Essayer Orangerie · 11 écrans synchronisés](https://github.com/wirdman03/SYNKO/tree/orangerie-2027)** · Simulation sur Mac et prototype pour six Raspberry Pi. [Résultats et mode d’emploi](https://github.com/wirdman03/SYNKO/blob/orangerie-2027/ORANGERIE-2027.md). Les essais HDMI restent à faire. L’image 2.3 ci-dessous ne contient pas ce prototype.
+
 ## [⬇ Télécharger l’image Raspberry Pi · ARM64](https://github.com/wirdman03/SYNKO/releases/download/v2.3.0-beta.3.1/SYNKO-2.3-beta3-r1-arm64.img.xz)
 
 **Pi 3 B/B+, 4 B et 5 avec Wi-Fi et Ethernet · ARM64 · Bêta 3 à tester sur matériel**
